@@ -185,13 +185,20 @@ it('聚合搜索：res-top 关键词 + hit 行 + 失败源重试', async () => {
   const meta = wrapper.find('.res-meta').text()
   expect(meta).toContain('2 条结果')
   expect(meta).toContain('来自 1/2 个源')
-  expect(meta).toContain('1 个源失败')
+  expect(meta).toContain('1 源失败')
   const rows = wrapper.findAll('.hit')
   expect(rows.length).toBe(2)
   expect(rows[0].find('.tx b em').text()).toBe('流浪地球')
   expect(rows[0].find('.srcb').text()).toBe('源A')
   expect(rows[0].find('.act').text()).toContain('详情')
-  expect(wrapper.findAll('.meta-retry').length).toBe(1)
+  // 失败源收进胶囊 popover：胶囊存在 + 点开有失败行（含重试钮）
+  expect(wrapper.find('.res-pill.bad').exists()).toBe(true)
+  await wrapper.find('.res-pill.bad').trigger('click')
+  await flushPromises()
+  const failedRows = wrapper.findAll('.respop .srow')
+  expect(failedRows.length).toBe(1)
+  expect(failedRows[0].find('.sname').text()).toBe('源B')
+  expect(failedRows[0].find('.sre').text()).toContain('重试')
 })
 
 it('空态：empty-res + 你可能也喜欢 tiles', async () => {

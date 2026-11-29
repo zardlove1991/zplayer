@@ -18,7 +18,7 @@ import {
 import {
   useFilm, useCrossSearchSession, CROSS_SEARCH_MAX_TOTAL,
   useSource, useSiteStore,
-  isSourceSearchDisabled, fetchDoubanSubjects, upgradeDoubanPosterUrl, compactRemarks,
+  isSourceSearchDisabled, describeSourceDisable, fetchDoubanSubjects, upgradeDoubanPosterUrl, compactRemarks,
   type DiscoverItem, type CmsVideo, type SourceSearchOutcome, type Site,
 } from '@zplayer/shared/video'
 import { getAppPlatform } from '@zplayer/app-core/platform/context'
@@ -79,15 +79,19 @@ function syncPageNav() {
 // ── Esc 退出结果态回发现态 / 点击外部关闭源状态 popover（KeepAlive 激活窗口内监听）──
 function onWindowKeydown(e: KeyboardEvent) {
   if (e.key !== 'Escape') return
-  if (srcpopOpen.value) {
+  if (srcpopOpen.value || respopOpen.value) {
     srcpopOpen.value = false
+    respopOpen.value = false
     return
   }
   if (searched.value) backToDiscover()
 }
 function onWindowClick(e: MouseEvent) {
-  if (!srcpopOpen.value) return
-  if (!(e.target instanceof Element) || !e.target.closest('.srcwrap')) srcpopOpen.value = false
+  if (!srcpopOpen.value && !respopOpen.value) return
+  if (!(e.target instanceof Element) || !e.target.closest('.srcwrap')) {
+    srcpopOpen.value = false
+    respopOpen.value = false
+  }
 }
 function addWindowListeners() {
   window.addEventListener('keydown', onWindowKeydown)
@@ -249,6 +253,10 @@ watch(searched, (on) => {
 
 // ── 源状态胶囊 + popover：enabledSites 全量列表（health 停用态 + 轮次 chips 实况） ──
 const srcpopOpen = ref(false)
+/** 结果态源问题胶囊（N 源失败 · N 已停用）的 popover 开关 */
+const respopOpen = ref(false)
+/** 因自动停用被排除出聚合搜索的站点（结果态 popover 的「已停用」分组） */
+const disabledSites = computed(() => siteStore.enabledSites.filter(isSiteDisabled))
 const srcBtnBad = computed(() => disabledSourceCount.value > 0 || crossFailedChips.value.length > 0)
 const srcSummary = computed(() => {
   const n = siteStore.enabledSites.length
@@ -288,6 +296,12 @@ function srcRetryLabel(s: Site) {
   return retryingSiteId.value === s.id
     ? '重试中…'
     : `${chip?.timedOut ? '超时' : '失败'} · 重试`
+}
+/** 结果态 popover 失败行的按钮文案（chip 在手，不必回查 site） */
+function failedRetryLabel(chip: { siteId: string, timedOut?: boolean }) {
+  return retryingSiteId.value === chip.siteId
+    ? '重试中…'
+    : `${chip.timedOut ? '超时' : '失败'} · 重试`
 }
 
 // 搜索历史（localStorage 持久化；设计稿行内链接形态）
@@ -350,6 +364,7 @@ async function doCrossSearch() {
   if (!q) return
   searched.value = true
   lastQuery.value = q
+  respopOpen.value = false
   saveHistory(q)
   // B2：切聚合模式时清掉旧单源结果，防 v-else-if 分支链被旧列表遮蔽（TV 同款）
   results.value = []
@@ -435,6 +450,7 @@ watch(() => route.query.q, (q) => {
 function backToDiscover() {
   searched.value = false
   lastQuery.value = ''
+  respopOpen.value = false
   if (String(route.query.q || '') !== '') router.replace({ path: '/search' })
   results.value = []
   hasMore.value = false
@@ -683,24 +699,49 @@ const showRelated = computed(() =>
               <span class="sep" />
               <span class="muted">仅显示前 {{ CROSS_SEARCH_MAX_TOTAL }} 条</span>
             </template>
-            <template v-if="crossFailedChips.length">
+            <template v-if="crossFailedChips.length || disabledSourceCount > 0">
               <span class="sep" />
-              <span class="warn">
-                <n-icon :size="12" :component="AlertCircleOutline" />
-                {{ crossFailedChips.length }} 个源失败
+              <div class="srcwrap">
                 <button
-                  v-for="chip in crossFailedChips"
-                  :key="chip.siteId"
                   type="button"
-                  class="meta-retry"
-                  :title="chip.error || ''"
-                  @click="retrySource(chip.siteId)"
-                >{{ chip.siteName }}·重试</button>
-              </span>
-            </template>
-            <template v-if="disabledSourceCount > 0">
-              <span class="sep" />
-              <span class="warn">{{ disabledSourceCount }} 源已自动停用</span>
+                  class="res-pill"
+                  :class="{ bad: crossFailedChips.length > 0 }"
+                  @click="respopOpen = !respopOpen"
+                >
+                  <n-icon v-if="crossFailedChips.length" :size="11" :component="AlertCircleOutline" />
+                  <span v-if="crossFailedChips.length">{{ crossFailedChips.length }} 源失败</span>
+                  <span v-if="crossFailedChips.length && disabledSourceCount" class="dis-sep">·</span>
+                  <span v-if="disabledSourceCount" class="dis">{{ disabledSourceCount }} 已停用</span>
+                  <n-icon class="chev" :class="{ flip: respopOpen }" :size="11" :component="ChevronDownOutline" />
+                </button>
+                <div v-if="respopOpen" class="srcpop respop">
+                  <div class="sp-hd">源状态 <b>{{ crossFailedChips.length + disabledSites.length }}</b></div>
+                  <div class="sp-body">
+                    <p v-if="crossFailedChips.length" class="sp-group">失败 · 点击重试</p>
+                    <div
+                      v-for="chip in crossFailedChips"
+                      :key="chip.siteId"
+                      class="srow bad"
+                      :title="chip.error || undefined"
+                    >
+                      <i />
+                      <span class="sname">{{ chip.siteName }}</span>
+                      <button type="button" class="sre" @click="retrySource(chip.siteId)">{{ failedRetryLabel(chip) }}</button>
+                    </div>
+                    <p v-if="disabledSites.length" class="sp-group">已自动停用 · 点击恢复</p>
+                    <div
+                      v-for="s in disabledSites"
+                      :key="s.id"
+                      class="srow bad"
+                      :title="describeSourceDisable(healthStore.results[s.id]) || undefined"
+                    >
+                      <i />
+                      <span class="sname">{{ s.name }}</span>
+                      <button type="button" class="sre" @click="restoreSource(s.id)">已停用 · 恢复</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </template>
           </template>
           <template v-else>
@@ -940,8 +981,17 @@ const showRelated = computed(() =>
 .res-top h2 em{font-style:normal;color:var(--accent-text)}
 .res-meta{font-size:11.5px;color:var(--text-muted);display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .res-meta .sep{width:2px;height:2px;border-radius:50%;background:var(--text-muted)}
-.res-meta .warn{color:var(--danger);display:inline-flex;align-items:center;gap:5px}
-.res-meta .warn button{color:var(--danger);text-decoration:underline;text-underline-offset:2px;font-size:11.5px}
+/* 结果态源问题胶囊：失败=danger 微染，仅停用=中性；清单收进 popover（复用发现态 srcpop 行样式） */
+.res-pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:color-mix(in oklab, var(--bg-elevated) 52%, transparent);color:var(--text-secondary);font-size:11px;cursor:pointer;transition:border-color .15s,color .15s,background-color .15s}
+.res-pill:hover{border-color:rgba(255,255,255,.28);color:#fff}
+.res-pill .dis,.res-pill .dis-sep{color:var(--text-muted)}
+.res-pill.bad{border-color:rgba(229,100,92,.30);background:color-mix(in oklab, var(--danger) 9%, transparent);color:var(--danger)}
+.res-pill.bad:hover{border-color:rgba(229,100,92,.5)}
+.res-pill.bad .dis,.res-pill.bad .dis-sep{color:color-mix(in oklab, var(--danger) 72%, var(--text-muted))}
+.res-pill .chev{color:inherit;opacity:.65;transition:transform .18s}
+.res-pill .chev.flip{transform:rotate(180deg)}
+.respop{top:calc(100% + 6px)}
+.sp-group{padding:8px 7px 4px;font-size:10.5px;color:var(--text-muted)}
 .gbtn{margin-left:auto;display:inline-flex;align-items:center;gap:7px;height:31px;padding:0 12px;border-radius:8px;border:1px solid var(--border);color:var(--text-secondary);font-size:12px}
 .gbtn:hover{color:var(--text-primary);border-color:var(--border-hover);background:var(--bg-hover)}
 .hits{display:grid;gap:6px;margin-top:12px}
@@ -1003,7 +1053,6 @@ const showRelated = computed(() =>
 .empty-state{display:flex;flex-direction:column;gap:4px}
 .res-actions{margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .muted{color:var(--text-muted)}
-.meta-retry{margin-left:2px;color:var(--danger);text-decoration:underline;text-underline-offset:2px;font-size:11.5px}
 .hero--noart{background:var(--bg-base)}
 .hero-art{position:absolute;inset:-8% 0 -8%;z-index:0;background-position:58% 46%;background-size:cover;background-repeat:no-repeat;transform:scale(1.04);filter:saturate(1.06) brightness(.99);opacity:0}
 .hero-art.on{opacity:1}
