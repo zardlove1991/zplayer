@@ -174,6 +174,9 @@ export function useArtistDetail() {
     mvsHasMore.value = false
     mvsLoaded.value = false
     viewMode.value = 'list'
+    // MV tab 的数量来自 mvs.length：只在切到 MV 视图时才拉会让 tab 上一直为空、点进去才出现，
+    // 这里与歌曲列表并发预取；切视图时 mvsLoaded 已置位，不会重复请求。
+    void loadMvs()
     loading.value = true
     try {
       const adapter = getMusicAdapter(src)

@@ -93,6 +93,8 @@ it('hero 动态网格墙 + 大字 + 白钮 + 工具行全渲染', async () => {
   expect(w.find('.hero-name').text()).toBe('孙燕姿')
   expect(w.find('.hero-cta').text()).toContain('播放全部')
   expect(w.findAll('.artist-tab')).toHaveLength(3)
+  // MV 数量首屏即预取（不需要先点进 MV 视图才出现数字）
+  expect(w.findAll('.artist-tab')[2].text()).toContain('6')
   // 渐进披露表：首批 30 行 + 尾部骨架 3 行 + 微尾注
   expect(w.findAll('.st-row')).toHaveLength(30)
   expect(w.findAll('.st-skel')).toHaveLength(3)
