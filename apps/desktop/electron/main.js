@@ -179,6 +179,8 @@ function createWindow() {
     height: 800,
     minWidth: 900,
     minHeight: 600,
+    // 极简版无桌宠/歌词，窗口标题也随之区分（__MINIMAL__ 由 electron 子构建注入）
+    title: __MINIMAL__ ? 'ZPlayer Lite' : 'ZPlayer',
     frame: false,                      // 无原生边框，配合自定义 TitleBar
     titleBarStyle: 'hidden',
     // 主窗先隐藏，等 ready-to-show 再到 revealBoot() 里显示：
@@ -1337,32 +1339,7 @@ const TRAY_ICON_B64 = 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAIpUlEQVR4A
 function createTray() {
   if (tray) return
   const icon = nativeImage.createFromDataURL(`data:image/png;base64,${TRAY_ICON_B64}`)
-  tray = new Tray(icon)
-  tray.setToolTip('ZPlayer · Z宝 AI 助手')
-  tray.setContextMenu(Menu.buildFromTemplate([
-    {
-      label: '显示主窗口',
-      click: () => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.show()
-          mainWindow.focus()
-        }
-        else {
-          createWindow()
-        }
-      },
-    },
-    {
-      label: '显示 / 隐藏桌面宠物',
-      click: () => togglePetWindow(),
-    },
-    { type: 'separator' },
-    {
-      label: '退出 ZPlayer',
-      click: () => app.quit(),
-    },
-  ]))
-  tray.on('double-click', () => {
+  const showMain = () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.show()
       mainWindow.focus()
@@ -1370,7 +1347,18 @@ function createTray() {
     else {
       createWindow()
     }
-  })
+  }
+  tray = new Tray(icon)
+  tray.setToolTip('ZPlayer · Z宝 AI 助手')
+  // 极简版（__MINIMAL__ 由 electron 子构建注入）没有宠物窗口，菜单里也不出宠物项
+  const items = [
+    { label: '显示主窗口', click: showMain },
+    ...(__MINIMAL__ ? [] : [{ label: '显示 / 隐藏桌面宠物', click: () => togglePetWindow() }]),
+    { type: 'separator' },
+    { label: '退出 ZPlayer', click: () => app.quit() },
+  ]
+  tray.setContextMenu(Menu.buildFromTemplate(items))
+  tray.on('double-click', showMain)
 }
 
 // ========== 桌面宠物 IPC ==========
