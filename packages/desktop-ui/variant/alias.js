@@ -7,5 +7,11 @@ export function variantAliases(uiRoot, minimal) {
       find: /^@zplayer\/desktop-ui$/,
       replacement: `${uiRoot}/${minimal ? 'index.minimal.ts' : 'index.ts'}`,
     },
+    // WebDAV 隔离（spec §5.8）：极简图把 @/utils/webdav 指向空实现 stub，
+    // 全量仍指向真实现。必须排在通用 '@' alias 之前（两个 vite config 已保证）。
+    {
+      find: /^@\/utils\/webdav$/,
+      replacement: `${uiRoot}/${minimal ? 'utils/webdav.stub.ts' : 'utils/webdav.ts'}`,
+    },
   ]
 }
