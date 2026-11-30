@@ -222,12 +222,13 @@ async function doSearch(kwOverride?: string) {
   hideVip.value = false
   // 侧栏（相关歌手/相关搜索）按关键词刷新，失败静默
   loadAside(kw)
+  // MV 结果 tab 的数量来自 mvResults.length：原先只在切到 MV 视图时才拉首屏，
+  // 导致 tab 上一直是 0、点进去才出现数量。改为与单曲搜索并发预取；
+  // lastMvKeyword 提前标记，切视图时命中同一关键词，不会重复请求。
+  lastMvKeyword.value = kw
+  const mvTask = mvReload()
   await reload()
-  // MV 视图下新搜索同步刷新 MV 网格
-  if (resultView.value === 'mvs') {
-    lastMvKeyword.value = kw
-    await mvReload()
-  }
+  await mvTask
   // 记录搜索历史
   if (results.value.length || mvResults.value.length) searchHistory.add(kw)
 }
