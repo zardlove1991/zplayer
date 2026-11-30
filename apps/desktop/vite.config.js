@@ -5,6 +5,7 @@ import UnoCSS from '@unocss/vite'
 import path from 'path'
 import fs from 'fs'
 import electron from 'vite-plugin-electron'
+import { variantAliases } from '../../packages/desktop-ui/variant/alias.js'
 
 // 直接复制 electron/*.cjs → dist-electron/，不做任何编译。
 // vite-plugin-electron 0.29.x 会把 preload 编译成 ESM（import 语法）并追加乱码，
@@ -44,7 +45,11 @@ function copyPreloadPlugin() {
 // https://vitejs.dev/config/
 // 参考 D:\wlsk\singer-memorial\apps\desktop\vite-plugin-electron 双入口配置。
 // 端口 2000：避开现有 H5 dev 的 9423 / Vite 默认 5173。
-export default defineConfig({
+export default defineConfig(() => {
+  // 构建变体：未设置 VITE_APP_VARIANT 时走全量入口，行为与今天完全一致。
+  const minimal = process.env.VITE_APP_VARIANT === 'minimal'
+  const uiRoot = path.resolve(__dirname, '../../packages/desktop-ui/src')
+  return {
   plugins: [
     vue(),
     vueJsx(),
@@ -70,12 +75,20 @@ export default defineConfig({
     ]),
     copyPreloadPlugin(),
   ],
+  // 版本号供极简关于页使用；显式 define 避免依赖 .env 是否存在。
+  define: {
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(
+      JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')).version,
+    ),
+  },
   resolve: {
-    alias: {
+    alias: [
+      // 变体入口：全量 index.ts / 极简 index.minimal.ts，仅替换裸包名。
+      ...variantAliases(uiRoot, minimal),
       // @/ 指向 src/（Task 7 monorepo: data/ 视频副本删除，改用 @zplayer/shared/*）。
       // 注意：alias 是全局的 —— @zplayer/app-core 包内禁止写 '@/xxx'，否则会被解析成 apps/desktop/src/xxx。
-      '@': path.resolve(__dirname, '../../packages/desktop-ui/src'),
-    },
+      { find: '@', replacement: uiRoot },
+    ],
     // Monorepo: shared 与 desktop 各自装了一份 pinia（peer 解析不同），生产构建会把两份 Pinia 打进同一 bundle。
     // createPinia/app.use 注册到一份实例，而 shared 的 store 用另一份实例的 activePinia，导致 undefined._s 黑屏。
     // 强制所有 import 统一解析到项目根（apps/desktop）的同一副本，与 dev 预打包行为一致。
@@ -113,4 +126,5 @@ export default defineConfig({
       allow: [path.resolve(__dirname, '../..')],
     },
   },
+  }
 })

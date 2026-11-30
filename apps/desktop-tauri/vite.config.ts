@@ -2,7 +2,9 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
 import UnoCSS from '@unocss/vite'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { variantAliases } from '../../packages/desktop-ui/variant/alias.js'
 
 const host = process.env.TAURI_DEV_HOST
 
@@ -10,7 +12,13 @@ const host = process.env.TAURI_DEV_HOST
 // 端口 2011（P0 已定，避让 TV 2001 / Electron 2000 / H5 9423）。
 // UnoCSS 共享 shortcuts/主题在 app-core/uno.config.ts——vite root 在 apps/desktop-tauri，
 // UnoCSS 默认向上查找不会进 packages/，必须显式指定 configFile（desktop 同款）。
-export default defineConfig({
+export default defineConfig(() => {
+  // 构建变体：未设置 VITE_APP_VARIANT 时走全量入口，行为与今天完全一致。
+  const minimal = process.env.VITE_APP_VARIANT === 'minimal'
+  const uiRoot = fileURLToPath(new URL('../../packages/desktop-ui/src', import.meta.url))
+  // 版本号供极简关于页使用；显式 define 避免依赖 .env 是否存在。
+  const version = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8')).version
+  return {
   plugins: [
     vue(),
     vueJsx(),
@@ -18,10 +26,15 @@ export default defineConfig({
   ],
   clearScreen: false,
   envPrefix: ['VITE_', 'TAURI_ENV_*'],
+  define: {
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(version),
+  },
   resolve: {
-    alias: {
-      '@': fileURLToPath(new URL('../../packages/desktop-ui/src', import.meta.url)),
-    },
+    alias: [
+      // 变体入口：全量 index.ts / 极简 index.minimal.ts，仅替换裸包名。
+      ...variantAliases(uiRoot, minimal),
+      { find: '@', replacement: uiRoot },
+    ],
     dedupe: ['pinia', 'pinia-plugin-persistedstate', 'vue', 'naive-ui'],
   },
   optimizeDeps: {
@@ -52,4 +65,5 @@ export default defineConfig({
       },
     },
   },
+  }
 })
