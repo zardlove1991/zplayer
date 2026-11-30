@@ -8,7 +8,7 @@
 // 不做，登记为后续项。海报走自愈链（shared poster-heal）+ 字节快照（AppPlatformConfig.poster）。
 import { ref, computed, watch, onActivated, onDeactivated, onMounted, onBeforeUnmount, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NIcon, NPopconfirm } from 'naive-ui'
+import { NIcon, NPopconfirm, NSelect, NButton, NModal } from 'naive-ui'
 import {
   FilmOutline,
   TrashOutline,
@@ -23,8 +23,6 @@ import type { FavoriteItem, HistoryItem } from '@zplayer/shared/video'
 import { getAppPlatform } from '@zplayer/app-core/platform/context'
 import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
 import { scheduleDataSync } from '@/utils/webdav'
-import { useLibraryUi } from './library-ui'
-import LibraryTopActions from './LibraryTopActions.vue'
 
 defineOptions({ name: 'Library' })
 
@@ -37,9 +35,13 @@ const updatesStore = useUpdatesStore()
 
 // 初始 tab 支持 query 指定（?tab=history，顶栏「继续观看 → 查看全部」深链用）；
 // KeepAlive 活着时深链再进也要切 tab（watch query）。
-// tab/排序状态在 library-ui.ts 模块级单例里——顶栏动作组件（LibraryTopActions）
-// 渲染在 App.vue 顶栏，与页面是兄弟组件，只有模块级 ref 能互通。
-const { activeTab, sortMode } = useLibraryUi()
+const activeTab = ref<'favorites' | 'history'>(route.query.tab === 'history' ? 'history' : 'favorites')
+/** 收藏排序：最近收藏（store 原始顺序）/ 按名称 */
+const sortMode = ref<'recent' | 'title'>('recent')
+const SORT_OPTIONS: { label: string, value: 'recent' | 'title' }[] = [
+  { label: '最近收藏', value: 'recent' },
+  { label: '按名称', value: 'title' },
+]
 watch(() => route.query.tab, (t) => {
   if (t === 'history') activeTab.value = 'history'
 }, { immediate: true })
@@ -95,7 +97,7 @@ async function healItem(item: { id: string, pic?: string, siteId: string }) {
   historyStore.updateHistoryPic(item.id, item.siteId, fresh)
 }
 
-/* ─── 收藏：类型 chips + 排序 + 网格卡（sortMode 在 library-ui.ts 单例，顶栏排序下拉共用） ─── */
+/* ─── 收藏：类型 chips + 排序 + 网格卡 ─── */
 const catFilter = ref('all')
 
 const catChips = computed(() => {
@@ -295,7 +297,20 @@ function deleteHistory(item: HistoryItem) {
   scheduleDataSync()
 }
 
-/* ─── 清空确认弹窗：已随页头动作收编进 LibraryTopActions（顶栏组件内含确认弹窗） ─── */
+/* ─── 页内动作：排序（收藏 tab）+ 清空（收藏/历史，弹窗确认） ─── */
+const showClearModal = ref(false)
+const activeCount = computed(() =>
+  activeTab.value === 'favorites' ? favoriteStore.favorites.length : historyStore.history.length,
+)
+/** 排序下拉仅收藏 tab 且有收藏时出现 */
+const showSort = computed(() => activeTab.value === 'favorites' && favoriteStore.favorites.length > 0)
+
+function confirmClear() {
+  if (activeTab.value === 'favorites') favoriteStore.clearFavorites()
+  else historyStore.clearHistory()
+  scheduleDataSync()
+  showClearModal.value = false
+}
 
 /* ─── 卡片悬浮分享（platform.cardShare 注入才渲染）─── */
 const cardShare = getAppPlatform().cardShare
@@ -332,13 +347,11 @@ function trackedOf(id: string, siteId: string) {
 
 const headerTitle = computed(() => (activeTab.value === 'favorites' ? '收藏' : '观看历史'))
 
-/* ─── 页头收编顶栏（topBarNavigation 缝）：返回 + 首页 / 收藏(·观看历史) + 顶栏动作组件。
+/* ─── 页头收编顶栏（topBarNavigation 缝）：返回 + 首页 / 收藏(·观看历史)。
+   排序/清空留在页内 tabs 行（页级动作不下沉顶栏）。
    注册块必须在 headerTitle 定义之后——watch 的 getter 立即求值，不能引用后面才声明的量。 ─── */
 function syncPageNav() {
-  setPageNav({
-    title: headerTitle.value,
-    actions: LibraryTopActions,
-  })
+  setPageNav({ title: headerTitle.value })
 }
 watch(headerTitle, syncPageNav)
 onMounted(syncPageNav)
@@ -355,8 +368,8 @@ onBeforeUnmount(() => clearPageNav())
 <template>
   <div class="library">
     <div class="library-inner">
-      <!-- 页头（eyebrow/大标题/动作行）已收编顶栏：面包屑=首页/收藏(·观看历史)，
-           排序与清空走 pageNav.actions 顶栏动作组件（LibraryTopActions） -->
+      <!-- 页头（eyebrow/大标题）已收编顶栏：面包屑=首页/收藏(·观看历史)；
+           排序/清空是页内动作，挂在 tabs 行右侧（不下沉顶栏） -->
       <nav class="tabs">
         <div class="tabs-main">
           <button class="tab" :class="{ 'is-on': activeTab === 'favorites' }" @click="switchTab('favorites')">
@@ -366,7 +379,30 @@ onBeforeUnmount(() => clearPageNav())
             历史 <span class="n num">{{ historyStore.history.length }}</span>
           </button>
         </div>
-        <span class="tabs-note"><span class="dot"></span>随播放自动记录 · 进度云同步</span>
+        <div class="tabs-right">
+          <span class="tabs-note"><span class="dot"></span>随播放自动记录 · 进度云同步</span>
+          <n-select
+            v-if="showSort"
+            v-model:value="sortMode"
+            class="sort-select"
+            size="small"
+            :options="SORT_OPTIONS"
+            aria-label="排序方式"
+          />
+          <n-button
+            v-if="activeCount"
+            class="clear-btn"
+            size="small"
+            type="error"
+            ghost
+            @click="showClearModal = true"
+          >
+            <template #icon>
+              <n-icon :size="14"><TrashOutline /></n-icon>
+            </template>
+            清空{{ activeTab === 'favorites' ? '收藏' : '历史' }}
+          </n-button>
+        </div>
       </nav>
 
       <!-- 收藏 -->
@@ -552,6 +588,20 @@ onBeforeUnmount(() => clearPageNav())
           </section>
         </template>
       </template>
+
+      <n-modal
+        v-model:show="showClearModal"
+        preset="dialog"
+        :title="`清空${headerTitle}`"
+        positive-text="确认清空"
+        negative-text="取消"
+        @positive-click="confirmClear"
+        @negative-click="showClearModal = false"
+      >
+        <p style="color: var(--text-secondary); margin: 0;">
+          确定要清空所有{{ headerTitle }}记录吗？此操作不可恢复。
+        </p>
+      </n-modal>
     </div>
   </div>
 </template>
@@ -651,14 +701,29 @@ onBeforeUnmount(() => clearPageNav())
   color: var(--text-secondary);
   border-color: var(--border-hover);
 }
+/* tabs 行右侧：排序（Naive NSelect）+ 清空（Naive NButton）+ 记录说明 */
+.tabs-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 8px;
+  margin-left: auto;
+}
+.sort-select {
+  width: 116px;
+}
 .tabs-note {
   display: flex;
   align-items: center;
   gap: 7px;
   font-size: 11.5px;
   color: var(--text-muted);
-  padding-bottom: 13px;
   white-space: nowrap;
+}
+@media (max-width: 860px) {
+  .tabs-note {
+    display: none;
+  }
 }
 .tabs-note .dot {
   width: 5px;

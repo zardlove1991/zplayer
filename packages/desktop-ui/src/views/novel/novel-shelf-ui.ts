@@ -1,5 +1,5 @@
 // 小说书架页视图状态（模块级单例）：NovelShelf.vue 与顶栏动作组件 NovelShelfTopActions 共享
-// （pageNav.actions 缝，同 library-ui.ts / usePanSearch 单例模式）。
+// （pageNav.actions 缝，同 comic-shelf-ui.ts / usePanSearch 单例模式）。
 // 动作组件渲染在顶栏（App.vue 挂载点），与页面是兄弟组件——模块级 ref 是唯一互通通道。
 import { ref } from 'vue'
 

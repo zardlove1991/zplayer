@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 小说书架顶栏动作组件（pageNav.actions 缝，NovelShelf.vue 注册进顶栏）：
 // 书架 tab = 导出记录/导出规则/导入规则/导入 TXT；历史 tab = 清空（dialog 确认）。
-// 状态经 novel-shelf-ui.ts 模块级单例与页面共享（同 LibraryTopActions 模式）；
+// 状态经 novel-shelf-ui.ts 模块级单例与页面共享（同 ComicShelfTopActions 模式）；
 // 弹窗本体（导出记录列表/导入规则文本框）留在页面，组件只置 showExport/showImport。
 import { NIcon, useDialog, useMessage } from 'naive-ui'
 import { AddOutline, TrashOutline } from '@vicons/ionicons5'
@@ -63,7 +63,7 @@ function confirmClearHistory() {
 </template>
 
 <style scoped>
-/* 顶栏动作按钮：与 tb-controls 图标同高（32px），ghost 形态（LibraryTopActions 同族） */
+/* 顶栏动作按钮：与 tb-controls 图标同高（32px），ghost 形态（ComicShelfTopActions 同族） */
 .ta-btn {
   display: inline-flex;
   align-items: center;
