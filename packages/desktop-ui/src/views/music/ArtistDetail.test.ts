@@ -86,9 +86,10 @@ async function mountArtist() {
   return wrapper
 }
 
-it('hero 拼贴墙 + 大字 + 白钮 + 工具行全渲染', async () => {
+it('hero 动态网格墙 + 大字 + 白钮 + 工具行全渲染', async () => {
   const w = await mountArtist()
-  expect(w.findAll('.hero-mosaic img')).toHaveLength(12)
+  // GridMotion 墙容器（happy-dom 无尺寸 → 内部 plane 不渲染，只断言挂载）
+  expect(w.find('.hero-wall.gm-root').exists()).toBe(true)
   expect(w.find('.hero-name').text()).toBe('孙燕姿')
   expect(w.find('.hero-cta').text()).toContain('播放全部')
   expect(w.findAll('.artist-tab')).toHaveLength(3)

@@ -50,9 +50,9 @@ export function useArtistDetail() {
     displayCount.value = Math.min(displayCount.value + DISPLAY_BATCH, filteredSongs.value.length)
   }
 
-  /** hero 拼贴墙素材：过滤后前 12 张真封面 */
+  /** hero 动态网格墙素材：过滤后前 30 张真封面（GridMotion 多行循环，太少会明显重复） */
   const mosaicCovers = computed(() =>
-    filteredSongs.value.slice(0, 12).map(s => s.cover).filter(Boolean),
+    filteredSongs.value.slice(0, 30).map(s => s.cover).filter(Boolean),
   )
 
   /** 关键词过滤后的全量歌曲 */

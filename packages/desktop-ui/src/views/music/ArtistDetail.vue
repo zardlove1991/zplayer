@@ -14,6 +14,7 @@ import { getAppPlatform } from '@zplayer/app-core/platform/context'
 import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
 import ArtistSongTable from '@/components/music/ArtistSongTable.vue'
 import AlbumCard from '@/components/music/AlbumCard.vue'
+import GridMotion from '@/components/music/GridMotion.vue'
 import MvCard from '@/components/music/MvCard.vue'
 import MvPlayerModal from '@/components/music/MvPlayerModal.vue'
 import { getDesktopPlatform } from '@/platform/current'
@@ -60,10 +61,11 @@ const {
 
 const { src: avatarSrc } = useFetchImage(() => artistAvatar.value)
 
-/** hero 拼贴墙素材（≤12 张真封面，URL 尽量取大图） */
-const mosaicTiles = computed(() => mosaicCovers.value.map(u =>
-  u.includes('?param=') ? u.replace(/\?param=\d+y\d+/, '?param=400y400') : `${u}?param=400y400`,
-))
+/** hero 动态网格墙素材（≤30 张真封面，URL 尽量取大图；gridmotion 多行循环复用） */
+const wallItems = computed(() => mosaicCovers.value.map((u) => {
+  const sized = u.includes('?param=') ? u.replace(/\?param=\d+y\d+/, '?param=400y400') : `${u}?param=400y400`
+  return resolveImageSrc(sized)
+}))
 
 /** 滚动自动加载微尾注 */
 const footText = computed(() => {
@@ -230,18 +232,23 @@ watch(
 
 <template>
   <div class="detail-page">
-    <!-- Artist Hero v2：热门歌曲封面拼贴墙（内容即壁纸）+ 圆头像 + 大字 + 纯白主钮 -->
-    <header class="artist-hero" :class="{ 'artist-hero--plain': !mosaicTiles.length }">
-      <div class="hero-mosaic" aria-hidden="true">
-        <img
-          v-for="(cover, i) in mosaicTiles"
-          :key="`${cover}:${i}`"
-          :src="resolveImageSrc(cover)"
-          alt=""
-          loading="lazy"
-          @error="($event.target as HTMLImageElement).style.opacity = '0'"
-        >
-      </div>
+    <!-- Artist Hero v3：动态网格墙（GridMotion 倾斜自动滚动 + 指针聚光）+ 圆头像 + 大字 + 纯白主钮 -->
+    <header class="artist-hero" :class="{ 'artist-hero--plain': !wallItems.length }">
+      <GridMotion
+        v-if="wallItems.length"
+        class="hero-wall"
+        :items="wallItems"
+        :rows="3"
+        :gap="12"
+        :radius="12"
+        :angle="-8"
+        :speed="18"
+        :parallax="0.45"
+        :spotlight="0.55"
+        :dim="0.55"
+        :fade="0.45"
+        aria-hidden="true"
+      />
       <div class="hero-scrim" aria-hidden="true"></div>
       <div class="hero-in">
         <div class="hero-copy">
@@ -381,12 +388,9 @@ watch(
 <style scoped>
 .detail-page { padding: 0 28px 40px; }
 
-/* ── Hero：封面拼贴墙（内容即壁纸）── */
+/* ── Hero：动态网格墙（GridMotion，内容即壁纸）── */
 .artist-hero { position: relative; height: 300px; margin: 0 -28px 22px; overflow: hidden; background: #0A0A10; }
-.hero-mosaic { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(6, 1fr); grid-auto-rows: 1fr; gap: 3px; }
-.hero-mosaic img { width: 100%; height: 100%; object-fit: cover; filter: saturate(1.12) brightness(.52); }
-.hero-mosaic img { transition: filter .3s; }
-.artist-hero:hover .hero-mosaic img { filter: saturate(1.15) brightness(.6); }
+.hero-wall { position: absolute; inset: 0; }
 .hero-scrim { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8,8,14,.5) 0%, rgba(8,8,14,.62) 55%, var(--bg-base) 100%); }
 .hero-in { position: absolute; left: 48px; right: 48px; bottom: 30px; display: flex; align-items: center; gap: 20px; }
 .hero-copy { flex: 1; min-width: 0; }
@@ -435,7 +439,4 @@ watch(
 .mv-skeleton { border: 1px solid var(--border); border-radius: 12px; background: var(--bg-surface); overflow: hidden; padding-bottom: 10px; }
 .mv-sk-cover { display: block; width: 100%; padding-bottom: 56.25%; }
 .mv-sk-line { margin: 10px 12px 0; }
-@media (prefers-reduced-motion: reduce) {
-  .hero-mosaic img { transition: none !important; }
-}
 </style>
