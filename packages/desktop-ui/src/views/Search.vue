@@ -21,7 +21,7 @@ import {
   isSourceSearchDisabled, describeSourceDisable, fetchDoubanSubjects, upgradeDoubanPosterUrl, compactRemarks,
   type DiscoverItem, type CmsVideo, type SourceSearchOutcome, type Site,
 } from '@zplayer/shared/video'
-import { getAppPlatform } from '@zplayer/app-core/platform/context'
+import { getAppPlatform, getAppPlatformFeatures } from '@zplayer/app-core/platform/context'
 import { useInfiniteScrollGrid } from '../composables/useInfiniteScrollGrid'
 import { useSiteHealthStore } from '@/stores/site-health'
 import { useSiteHealth } from '@/composables/useSiteHealth'
@@ -37,6 +37,8 @@ const { search } = useFilm()
 const { currentAdapter } = useSource()
 const siteStore = useSiteStore()
 const message = useMessage()
+// 能力开关（全量构建全部 true；极简构建注入 false 关闭发现态）
+const features = getAppPlatformFeatures()
 
 // ─── 批次 E：搜索自动停用阶梯（desktop 专属接线；mobile/TV 共用函数默认零记录）───
 const healthStore = useSiteHealthStore()
@@ -145,6 +147,7 @@ const wallLoading = ref(false)
 const wallFailed = ref(false)
 let wallSeq = 0
 async function loadWall() {
+  if (!features.discover) return
   const seq = ++wallSeq
   wallLoading.value = true
   wallFailed.value = false
@@ -168,6 +171,7 @@ async function loadWall() {
 watch(wallChip, () => loadWall(), { immediate: true })
 /** KeepAlive 回活：墙处于失败/空态时重试一次（transient 失败不该永久隐藏墙与热度卡） */
 function retryWallIfNeeded() {
+  if (!features.discover) return
   if (!wallLoading.value && (wallFailed.value || !wallItems.value.length)) void loadWall()
 }
 
@@ -448,6 +452,7 @@ watch(() => route.query.q, (q) => {
 
 // 返回发现态：清 URL 上的 q（URL 与视图状态保持一致），清单源残留列表防遮蔽
 function backToDiscover() {
+  if (!features.discover) return
   searched.value = false
   lastQuery.value = ''
   respopOpen.value = false
@@ -493,7 +498,7 @@ const showRelated = computed(() =>
 <template>
   <div class="search-page -no-drag h-full flex flex-col overflow-hidden">
     <!-- ══ 发现态：hero + 热播榜墙 ══ -->
-    <div v-if="!searched" class="discover-scroll">
+    <div v-if="!searched && features.discover" class="discover-scroll">
       <section class="hero" :class="{ 'hero--noart': !heroArtUrl }">
         <div class="hero-bg" aria-hidden="true">
           <div
@@ -682,6 +687,12 @@ const showRelated = computed(() =>
       </section>
     </div>
 
+    <!-- 极简构建：无发现态时的搜索引导 -->
+    <div v-else-if="!searched" class="discover-minimal">
+      <h2>搜索影片</h2>
+      <p>在顶部输入关键词，搜索当前源或全部已启用源。</p>
+    </div>
+
     <!-- ══ 结果态 ══ -->
     <div v-else class="results-state">
       <div class="res-top">
@@ -755,7 +766,7 @@ const showRelated = computed(() =>
             <button type="button" :class="{ 'is-on': searchMode === 'cross' }" @click="searchMode = 'cross'">聚合</button>
             <button type="button" :class="{ 'is-on': searchMode === 'single' }" @click="searchMode = 'single'">当前源</button>
           </div>
-          <button type="button" class="gbtn" @click="backToDiscover">
+          <button v-if="features.discover" type="button" class="gbtn" @click="backToDiscover">
             <n-icon :size="13" :component="ArrowBackOutline" />返回发现
           </button>
         </div>
@@ -1048,6 +1059,10 @@ const showRelated = computed(() =>
 /* ── 自定义补齐（template 有、设计稿 CSS 无的类，视觉语言对齐设计稿 + app tokens） ── */
 .search-page{background:var(--bg-base)}
 .discover-scroll{flex:1;min-height:0;overflow-y:auto}
+/* 极简构建：无发现态时的搜索引导（居中 + 说明文字弱化） */
+.discover-minimal{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:80px 24px;text-align:center}
+.discover-minimal h2{margin:0;font-size:22px;font-weight:700;color:var(--text-primary)}
+.discover-minimal p{margin:0;font-size:13px;line-height:1.7;color:var(--text-secondary)}
 .results-state{flex:1;min-height:0;display:flex;flex-direction:column;width:100%;max-width:1180px;margin:0 auto;padding:24px 28px 46px}
 .results-scroll{flex:1;min-height:0;overflow-y:auto}
 .empty-state{display:flex;flex-direction:column;gap:4px}

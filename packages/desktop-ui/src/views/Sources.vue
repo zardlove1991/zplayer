@@ -9,10 +9,14 @@ import { scheduleDataSync } from '@/utils/webdav'
 import { useSiteHealth } from '@/composables/useSiteHealth'
 import { useSiteHealthStore } from '@/stores/site-health'
 import { getDesktopPlatform } from '@/platform/current'
+import { getAppPlatformFeatures } from '@zplayer/app-core/platform/context'
+import { serializeSitesForExport } from './source-export'
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
 const siteStore = useSiteStore()
+// 能力开关（全量构建全部 true；极简构建注入 false 隐藏对应入口）
+const features = getAppPlatformFeatures()
 
 // 类型 → 颜色/标签 映射（通道卡视觉）
 const TYPE_META: Record<string, { label: string, color: string }> = {
@@ -36,6 +40,9 @@ const adding = ref(false)
 const showImportModal = ref(false)
 const importText = ref('')
 const importing = ref(false)
+// 导出配置：剪贴板失败时回退只读弹窗（不文件下载，Tauri CSP 禁 blob: 跳转）
+const exportText = ref('')
+const showExportModal = ref(false)
 
 // === 本地 drpy/TVBox 脚本 ===
 const showTvboxModal = ref(false)
@@ -383,6 +390,18 @@ function confirmPasteImport() {
   } catch { showToast({ title: 'JSON 格式错误' }) } finally { importing.value = false }
 }
 
+// === 导出配置 ===
+async function exportSites() {
+  const text = serializeSitesForExport(siteStore.sites)
+  try {
+    await navigator.clipboard.writeText(text)
+    showToast({ title: `已复制 ${siteStore.sites.length} 个源` })
+  } catch {
+    exportText.value = text
+    showExportModal.value = true
+  }
+}
+
 function openTvboxModal() {
   showTvboxModal.value = true
   refreshTvboxStatus()
@@ -488,7 +507,7 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
     <template v-if="!embedded">
     <PageHeader kicker="数据通道" title="源管理" description="管理你的 CMS 数据通道">
       <template #side>
-        <button class="rz-ghost" @click="openTvboxModal">
+        <button v-if="features.localTvbox" class="rz-ghost" @click="openTvboxModal">
           <n-icon :size="15"><TerminalOutline /></n-icon>
           本地脚本
         </button>
@@ -500,6 +519,7 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
           <n-icon :size="15"><FolderOpenOutline /></n-icon>
           JSON 导入
         </button>
+        <button class="rz-ghost" @click="exportSites">导出配置</button>
         <button v-if="sites.length" class="rz-ghost" :disabled="checkingAny" @click="checkAllSites">
           全部测速
         </button>
@@ -514,7 +534,7 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
     <!-- 内嵌模式（设置页）下的操作行：PageHeader 被 v-if 滤掉，按钮组在这里补齐。
          与上方 PageHeader #side 的按钮保持同步（本地脚本/粘贴链接安装/JSON 导入/添加源）。 -->
     <div v-else class="actions-row">
-      <button class="rz-ghost" @click="openTvboxModal">
+      <button v-if="features.localTvbox" class="rz-ghost" @click="openTvboxModal">
         <n-icon :size="15"><TerminalOutline /></n-icon>
         本地脚本
       </button>
@@ -526,6 +546,7 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
         <n-icon :size="15"><FolderOpenOutline /></n-icon>
         JSON 导入
       </button>
+      <button class="rz-ghost" @click="exportSites">导出配置</button>
       <button v-if="sites.length" class="rz-ghost" :disabled="checkingAny" @click="checkAllSites">
         全部测速
       </button>
@@ -564,9 +585,9 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
       <template #extra>
         <div class="flex gap-2">
           <button class="btn-primary" @click="openAdd">手动添加</button>
-          <button class="btn-ghost" @click="openTvboxModal">本地脚本</button>
+          <button v-if="features.localTvbox" class="btn-ghost" @click="openTvboxModal">本地脚本</button>
         </div>
-        <div class="default-hint">请通过「设置 → 聚合插件」加载资源</div>
+        <div class="default-hint">{{ features.aggregatePlugin ? '请通过「设置 → 聚合插件」加载资源' : '请通过「JSON 导入」添加源' }}</div>
       </template>
     </n-empty>
 
@@ -672,6 +693,16 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
         <div class="form-field">
           <label class="field-label">或粘贴 JSON 内容</label>
           <n-input v-model:value="importText" type="textarea" :rows="6" placeholder='[{"name":"...", "api":"...", "type":"t1"}]' />
+        </div>
+      </div>
+    </n-modal>
+
+    <!-- 导出配置弹窗（剪贴板失败时的只读回退） -->
+    <n-modal v-model:show="showExportModal" preset="dialog" title="复制源配置" positive-text="关闭" :show-icon="false" @positive-click="showExportModal = false">
+      <div class="form-content">
+        <div class="form-field">
+          <label class="field-label">剪贴板不可用，请手动全选复制以下 JSON（可直接回填「JSON 导入」）</label>
+          <n-input v-model:value="exportText" type="textarea" :rows="10" readonly />
         </div>
       </div>
     </n-modal>

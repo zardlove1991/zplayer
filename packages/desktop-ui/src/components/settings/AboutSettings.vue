@@ -10,6 +10,13 @@ import { getDesktopPlatform } from '@/platform/current'
 
 defineOptions({ name: 'AboutSettings' })
 
+// 极简构建可传 showUpdater=false 隐藏更新卡片，并覆盖名称/版本显示
+withDefaults(defineProps<{ showUpdater?: boolean, version?: string, appName?: string }>(), {
+  showUpdater: true,
+  version: undefined,
+  appName: 'ZPlayer Desktop',
+})
+
 const settingStore = useSettingStore()
 const updater = useAppUpdateStore()
 const { state, currentVersion, latestVersion, releaseNotes, progress, downloadedBytes, totalBytes, error, failureStage, checking } = storeToRefs(updater)
@@ -28,11 +35,11 @@ const bytesLabel = computed(() =>
     <section class="setting-section">
       <div class="about-card">
         <div class="about-logo">Z</div>
-        <div class="about-name font-display">ZPlayer Desktop</div>
-        <div class="about-ver">v{{ currentVersion || '未知版本' }} · Vue 3</div>
+        <div class="about-name font-display">{{ appName }}</div>
+        <div class="about-ver">v{{ version || currentVersion || '未知版本' }} · Vue 3</div>
       </div>
 
-      <div class="update-card">
+      <div v-if="showUpdater" class="update-card">
         <div class="update-head">
           <div>
             <div class="update-title">应用更新</div>
