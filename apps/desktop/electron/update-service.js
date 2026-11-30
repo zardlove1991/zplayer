@@ -19,6 +19,8 @@ let lastStatus = {
   latestVersion: '',
   releaseNotes: '',
   progress: 0,
+  downloadedBytes: 0,
+  totalBytes: null,
   error: '',
   portable: false,
 }
@@ -59,9 +61,16 @@ export function initAutoUpdater(winProvider) {
     autoUpdater.setFeedURL({ provider: 'generic', url: feed })
   }
 
+  // 原始事实转发：error 事件不改写 state（store 按失败时所处原始态派生 UX 态）。
+  // checking 阶段抑制广播——check 失败由 checkForUpdates 返回值承载，
+  // 防止 auto check 失败后渲染层重绑 refresh 再派生出错误。
   autoUpdater.on('error', (error) => {
-    lastStatus.state = 'error'
-    lastStatus.error = friendlyUpdateError(error)
+    const msg = friendlyUpdateError(error)
+    if (lastStatus.state === 'checking') {
+      lastStatus.error = msg
+      return
+    }
+    lastStatus.error = msg
     send('update:error', { ...lastStatus })
   })
 
@@ -87,6 +96,8 @@ export function initAutoUpdater(winProvider) {
       ...lastStatus,
       state: 'downloading',
       progress: Math.min(100, Math.max(0, Number(progress && progress.percent) || 0)),
+      downloadedBytes: Number(progress && progress.transferred) || 0,
+      totalBytes: (progress && Number(progress.total)) || null,
     }
     send('update:download-progress', { ...lastStatus })
   })
@@ -128,12 +139,13 @@ export async function checkForUpdates() {
     send(available ? 'update:available' : 'update:not-available', { ...lastStatus })
     return { ok: true, available, ...lastStatus }
   } catch (err) {
+    // check 失败回到 idle 且不广播：可见性由调用方（store）按 manual/auto 分流，
+    // 广播会让 auto 检查失败也弹错误（AC3）
     lastStatus = {
-      ...lastStatus,
-      state: 'error',
+      ...base,
+      state: 'idle',
       error: friendlyUpdateError(err),
     }
-    send('update:error', { ...lastStatus })
     return { ok: false, ...lastStatus }
   }
 }
@@ -150,13 +162,13 @@ export function startDownloadUpdate() {
     if (promise && typeof promise.catch === 'function') {
       promise.catch((err) => {
         if (!err || (err.message && err.message === 'cancelled')) return
-        lastStatus = { ...lastStatus, state: 'error', error: err.message || String(err) }
+        lastStatus = { ...lastStatus, error: err.message || String(err) }
         send('update:error', { ...lastStatus })
       })
     }
     return { ok: true, ...lastStatus }
   } catch (err) {
-    lastStatus = { ...lastStatus, state: 'error', error: err && err.message ? err.message : String(err) }
+    lastStatus = { ...lastStatus, error: err && err.message ? err.message : String(err) }
     send('update:error', { ...lastStatus })
     return { ok: false, ...lastStatus }
   }
@@ -177,7 +189,6 @@ export function cancelDownloadUpdate() {
 export function installUpdate() {
   if (isPortable()) return { ok: false, error: '便携版不支持自动更新' }
   if (lastStatus.state !== 'downloaded') return { ok: false, error: '更新尚未下载完成' }
-  app.isQuitting = true
   setImmediate(() => autoUpdater.quitAndInstall(true, true))
   return { ok: true }
 }

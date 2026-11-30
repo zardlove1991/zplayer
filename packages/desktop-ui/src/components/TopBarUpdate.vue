@@ -1,26 +1,26 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
+import { storeToRefs } from 'pinia'
 import { NIcon } from 'naive-ui'
 import { DownloadOutline } from '@vicons/ionicons5'
-import { useAppUpdater } from '../composables/useAppUpdater'
+import { useAppUpdateStore } from '../stores/app-update'
 
 // 顶栏更新按钮：发现新版本时出现，点击直达设置关于页；下载中显示进度百分比
 const router = useRouter()
-const updater = useAppUpdater()
+const updater = useAppUpdateStore()
+const { state, latestVersion, progress } = storeToRefs(updater)
 
-const pending = computed(() =>
-  ['available', 'downloading', 'downloaded'].includes(updater.state),
-)
+const pending = computed(() => updater.pending)
 
 const title = computed(() => {
-  if (updater.state === 'downloading') return `新版本 v${updater.latestVersion} 下载中 ${Math.round(updater.progress)}%`
-  if (updater.state === 'downloaded') return '新版本已下载完成，重启即可安装'
-  return `发现新版本 v${updater.latestVersion}，点击查看`
+  if (state.value === 'downloading') return `新版本 v${latestVersion.value} 下载中 ${Math.round(progress.value)}%`
+  if (state.value === 'downloaded') return '新版本已下载完成，重启即可安装'
+  return `发现新版本 v${latestVersion.value}，点击查看`
 })
 
 const label = computed(() =>
-  updater.state === 'downloading' ? `${Math.round(updater.progress)}%` : '更新',
+  state.value === 'downloading' ? `${Math.round(progress.value)}%` : '更新',
 )
 
 function goAbout() {
@@ -32,7 +32,7 @@ function goAbout() {
   <button v-if="pending" class="tb-update" :title="title" @click="goAbout">
     <n-icon :component="DownloadOutline" size="15" />
     <span class="tb-update-label">{{ label }}</span>
-    <span v-if="updater.state === 'available'" class="tb-update-dot"></span>
+    <span v-if="state === 'available'" class="tb-update-dot"></span>
   </button>
 </template>
 

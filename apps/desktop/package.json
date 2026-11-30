@@ -124,9 +124,8 @@
       "shortcutName": "ZPlayer"
     },
     "publish": {
-      "provider": "github",
-      "owner": "zardlove1991",
-      "repo": "zplayer-release"
+      "provider": "generic",
+      "url": "https://updates.zard1991.fun/electron/"
     }
   }
 }

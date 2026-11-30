@@ -320,6 +320,19 @@ jobs:
           gh release upload "${GITHUB_REF_NAME}" "${ASSETS[@]}" \
             --repo "$RELEASE_REPO" --clobber
 
+      - name: Mirror macOS assets to R2
+        if: matrix.target == 'mac' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npx wrangler@4 r2 object put zplayer-updates/electron/latest-mac.yml --file=apps/desktop/release/latest-mac.yml
+          for f in apps/desktop/release/*.dmg apps/desktop/release/*.dmg.blockmap; do
+            npx wrangler@4 r2 object put "zplayer-updates/electron/$(basename "$f")" --file="$f"
+          done
+
       - name: Upload Windows assets
         if: matrix.target == 'win' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
@@ -334,6 +347,19 @@ jobs:
           )
           gh release upload "${GITHUB_REF_NAME}" "${ASSETS[@]}" \
             --repo "$RELEASE_REPO" --clobber
+
+      - name: Mirror Windows assets to R2
+        if: matrix.target == 'win' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npx wrangler@4 r2 object put zplayer-updates/electron/latest.yml --file=apps/desktop/release/latest.yml
+          for f in apps/desktop/release/*.exe apps/desktop/release/*.exe.blockmap; do
+            npx wrangler@4 r2 object put "zplayer-updates/electron/$(basename "$f")" --file="$f"
+          done
 
   publish-release:
     needs:

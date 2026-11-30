@@ -114,7 +114,7 @@ export interface DesktopStreamBridge {
   ): { abort(): void }
 }
 
-/** 更新器载荷（useAppUpdater apply 的入参形态，字段全部可选渐进生效） */
+/** 更新器载荷（共享 store app-update 的 apply 入参形态，字段全部可选渐进生效） */
 export interface UpdatePayload {
   state?: string
   currentVersion?: string
@@ -123,6 +123,8 @@ export interface UpdatePayload {
   progress?: number
   error?: string
   portable?: boolean
+  downloadedBytes?: number
+  totalBytes?: number | null
 }
 
 export interface DesktopUpdaterBridge {

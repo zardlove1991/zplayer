@@ -39,7 +39,7 @@ import { useSiteHealthStore } from './stores/site-health'
 import { useSiteHealth } from './composables/useSiteHealth'
 import { useLiveHealth } from '@zplayer/shared/live'
 import { reconcileVideoCacheOnBoot } from './composables/reconcile-video-cache'
-import { useAppUpdater } from './composables/useAppUpdater'
+import { useAppUpdateStore } from './stores/app-update'
 import { isWebDAVConfigured } from '@zplayer/shared/core'
 import { migrateMusicLayout } from './utils/music-download'
 import { useMusicDownloadStore } from './stores/music-download'
@@ -105,7 +105,7 @@ const showPlayerBar = computed(() =>
 )
 
 const settingStore = useSettingStore()
-const startupUpdater = useAppUpdater()
+const appUpdateStore = useAppUpdateStore()
 const { isDark, currentTheme, setDataTheme } = useThemeMode()
 
 // TV 跟随配置发布器：播放/音乐/外观偏好变化 → 防抖 PUT 到 WebDAV（TV 端拉取跟随）
@@ -164,6 +164,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   if (aggregatePollTimer) clearInterval(aggregatePollTimer)
+  appUpdateStore.unbind()
 })
 
 // TVBox/LunaTV 配置订阅定时自动同步（2026-11-20 LunaTV 配置支持批次）：启动 20s 后
@@ -185,6 +186,9 @@ function scheduleBootIdleWork(fn: () => void): void {
 }
 
 onMounted(async () => {
+  // 更新状态机（共享 store）：注册主进程事件 + 拉取初始态；App.vue 独占 bind
+  appUpdateStore.bind()
+
   // 全局媒体快捷键（主进程/Rust 插件）：路由到当前活跃播放器（arbiter 的 activeKey ?? music），
   // 原 activeShortcutPlayer() 的同款决策已收编进 arbiter。P4：Tauri 壳按
   // globalShortcuts capability 走同一订阅面（Tauri legacy.on 对该通道真订阅 listen）。
@@ -201,9 +205,10 @@ onMounted(async () => {
   })
 
   // 启动自动检查只提醒，不自动下载；延后启动，避免抢占首屏网络与磁盘 IO。
+  // manual:false → 失败静默（不打扰用户），可见性由手动检查保障。
   if (settingStore.autoCheckUpdates) {
     window.setTimeout(() => {
-      if (settingStore.autoCheckUpdates) void startupUpdater.check()
+      if (settingStore.autoCheckUpdates) void appUpdateStore.check({ manual: false })
     }, 3000)
   }
 
