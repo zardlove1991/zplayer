@@ -7,7 +7,7 @@ import { NBreadcrumb, NBreadcrumbItem, NIcon, useMessage } from 'naive-ui'
 import { Home, Videocam, FilmOutline } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
-import { getAppPlatform } from '@zplayer/app-core/platform/context'
+import { getAppPlatform, getAppPlatformFeatures } from '@zplayer/app-core/platform/context'
 import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
 import { useIntroSkip } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
@@ -49,6 +49,9 @@ import { usePlayerWatermark } from '@/composables/usePlayerWatermark'
 // 播放器走 DPlayer customType（自定义 HLS 驱动），不再走 DPlayer pluginOptions：
 // DPlayer 1.27.1 对 pluginOptions.hls 浅合并会丢弃 pLoader，导致广告过滤完全失效。
 const adStripLoader = createAdStripLoader()
+
+// 能力开关（全量构建全部 true；极简构建注入 false 隐藏对应入口）
+const features = getAppPlatformFeatures()
 
 const route = useRoute()
 const router = useRouter()
@@ -232,6 +235,7 @@ const CACHE_ICONS = {
 let cacheBtnEl: HTMLElement | null = null
 
 function injectCacheButton(camare: HTMLElement) {
+  if (!features.cache) return
   // torrent 模式无 CMS 源不适用缓存；播放器每次 initPlayer 重建时随接管流程重新注入
   if (isTorrent.value || !camare.parentElement) return
   const btn = camare.cloneNode(true) as HTMLElement
@@ -1739,7 +1743,7 @@ const {
             </div>
             <div class="share-filename">{{ sharePanel.filename }}</div>
             <div class="share-actions">
-              <button v-if="sharePanel.kind === 'image'" class="share-btn" :disabled="identify.identifying.value" @click="identifyPanelImage">
+              <button v-if="sharePanel.kind === 'image' && features.identify" class="share-btn" :disabled="identify.identifying.value" @click="identifyPanelImage">
                 {{ identify.identifying.value ? '识别中…' : '识图' }}
               </button>
               <button class="share-btn primary" :disabled="sharePanel.busy" @click="sharePanelToWeixin">
@@ -1792,10 +1796,11 @@ const {
           <button class="tool-btn" title="在线搜索字幕" @click="showSubtitleSearch = true">
             字幕
           </button>
-          <button class="tool-btn" title="磁力 / 种子播放" @click="showTorrentAdd = true">
+          <button v-if="features.torrent" class="tool-btn" title="磁力 / 种子播放" @click="showTorrentAdd = true">
             磁力
           </button>
           <button
+            v-if="features.cast"
             class="tool-btn"
             :class="{ active: castActiveControl }"
             :title="castable ? 'DLNA 投屏到局域网设备' : '本地/代理流暂不支持投屏（仅公网直链）'"

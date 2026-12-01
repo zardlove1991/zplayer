@@ -63,10 +63,36 @@ export interface LivePlayerHooks {
   nativeControls?: boolean
 }
 
+/** 能力开关（极简构建注入 false 关闭入口；全量构建不注入 → 全部 true）。 */
+export interface PlatformFeatures {
+  cache?: boolean
+  torrent?: boolean
+  cast?: boolean
+  identify?: boolean
+  localTvbox?: boolean
+  aggregatePlugin?: boolean
+  discover?: boolean
+}
+
+const DEFAULT_PLATFORM_FEATURES: Required<PlatformFeatures> = {
+  cache: true,
+  torrent: true,
+  cast: true,
+  identify: true,
+  localTvbox: true,
+  aggregatePlugin: true,
+  discover: true,
+}
+
+/** 读取能力开关（缺省全部 true）。每次调用返回新对象，避免外部改写缺省值。 */
+export function getAppPlatformFeatures(): Required<PlatformFeatures> {
+  return { ...DEFAULT_PLATFORM_FEATURES, ...config.features }
+}
+
 /** 首页变体注入（desktop 走 redesign + 专属 Hero；TV/mobile 不注入 → classic）。 */
 export interface HomePlatformHooks {
   variant: 'redesign'
-  hero: Component
+  hero?: Component
   /** 首页分类导航组件（desktop 注入液态导航 GooeyNav 变体；TV/mobile 缺省 undefined →
    *  共享 TabBar 照旧）。契约同 TabBar：{key,label}[] + v-model（key 字符串）。 */
   categoryNav?: Component
@@ -128,6 +154,8 @@ export interface AppPlatformConfig {
   mediaStreamUrl?: (url: string) => string
   /** 首页变体；缺省保持 TV/classic，desktop 注入 redesign 与专属 Hero。 */
   home?: HomePlatformHooks
+  /** 能力开关；缺省全部 true，极简构建注入 false 关闭对应入口。 */
+  features?: PlatformFeatures
 }
 
 /** 共享 LivePlayer 暴露给端外层桥接的 live remote 钩子（事件总线模式）：
