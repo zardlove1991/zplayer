@@ -1,36 +1,5 @@
 {
   "productName": "ZPlayer Lite",
   "version": "1.1.8",
-  "identifier": "com.zplayer.lite",
-  "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "ZPlayer Lite",
-        "width": 1280,
-        "height": 800,
-        "minWidth": 900,
-        "minHeight": 600,
-        "decorations": false,
-        "hiddenTitle": true,
-        "visible": false
-      },
-      {
-        "label": "boot",
-        "url": "boot.html",
-        "title": "ZPlayer",
-        "width": 380,
-        "height": 380,
-        "decorations": false,
-        "resizable": false,
-        "maximizable": false,
-        "minimizable": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "visible": true,
-        "center": true,
-        "backgroundColor": "#04252A"
-      }
-    ]
-  }
+  "identifier": "com.zplayer.lite"
 }

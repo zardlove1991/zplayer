@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tauri dev --config src-tauri/tauri.dev.json",
+    "dev:mac": "tauri dev --config src-tauri/tauri.dev.json --config src-tauri/tauri.dev.macos.json",
     "dev:web": "vite",
     "dev:web:minimal": "cross-env VITE_APP_VARIANT=minimal vite",
     "build": "vite build",
