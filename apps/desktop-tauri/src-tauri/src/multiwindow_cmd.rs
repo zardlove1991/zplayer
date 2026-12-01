@@ -560,7 +560,13 @@ pub fn init_tray(app: &AppHandle) -> Result<(), String> {
     let sep = PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?;
     let quit =
         MenuItem::with_id(app, "tray-quit", "退出 ZPlayer", true, None::<String>).map_err(|e| e.to_string())?;
-    let menu = Menu::with_items(app, &[&show_main, &pet_toggle, &sep, &quit]).map_err(|e| e.to_string())?;
+    // 极简版（identifier 区分为 com.zplayer.lite）没有宠物窗口，菜单里不出宠物项。
+    let is_minimal = app.config().identifier == "com.zplayer.lite";
+    let menu = if is_minimal {
+        Menu::with_items(app, &[&show_main, &sep, &quit]).map_err(|e| e.to_string())?
+    } else {
+        Menu::with_items(app, &[&show_main, &pet_toggle, &sep, &quit]).map_err(|e| e.to_string())?
+    };
 
     let icon = tauri::image::Image::from_bytes(TRAY_PNG)
         .map_err(|e| format!("托盘图标解码失败: {e}"))?

@@ -1,0 +1,66 @@
+{
+  "appId": "com.zplayer.lite",
+  "productName": "ZPlayer Lite",
+  "extraMetadata": {
+    "productName": "ZPlayer Lite",
+    "name": "zplayer-lite"
+  },
+  "icon": "build/icon.png",
+  "compression": "maximum",
+  "electronLanguages": [
+    "zh-CN",
+    "en-US"
+  ],
+  "files": [
+    "dist/**/*",
+    "dist-electron/**/*"
+  ],
+  "directories": {
+    "output": "release-minimal"
+  },
+  "extraResources": [
+    {
+      "from": "node_modules/hls.js/dist/hls.min.js",
+      "to": "hls/hls.min.js"
+    }
+  ],
+  "electronDownload": {
+    "mirror": "https://npmmirror.com/mirrors/electron/"
+  },
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": [
+          "x64"
+        ]
+      }
+    ],
+    "icon": "build/icon.ico",
+    "artifactName": "ZPlayer-Lite-Setup-${version}.${ext}"
+  },
+  "mac": {
+    "hardenedRuntime": true,
+    "icon": "build/icon.icns",
+    "notarize": false,
+    "identity": "-",
+    "entitlementsInherit": "build/entitlements.mac.plist",
+    "target": [
+      {
+        "target": "dmg",
+        "arch": [
+          "arm64",
+          "x64"
+        ]
+      }
+    ],
+    "category": "public.app-category.video"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "ZPlayer Lite"
+  }
+}

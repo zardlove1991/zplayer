@@ -64,6 +64,8 @@ export default defineConfig(() => {
           options.startup()
         },
         vite: {
+          // 主进程用 __MINIMAL__ 区分极简版（托盘菜单、窗口标题），构建期常量替换。
+          define: { __MINIMAL__: JSON.stringify(minimal) },
           build: {
             outDir: 'dist-electron',
             rollupOptions: {
@@ -106,8 +108,11 @@ export default defineConfig(() => {
     rollupOptions: {
       input: {
         main: path.resolve(__dirname, 'index.html'),
-        pet: path.resolve(__dirname, 'pet.html'),
-        lyric: path.resolve(__dirname, 'lyric.html'),
+        // 极简版没有桌宠/桌面歌词窗口，不产出对应入口。
+        ...(minimal ? {} : {
+          pet: path.resolve(__dirname, 'pet.html'),
+          lyric: path.resolve(__dirname, 'lyric.html'),
+        }),
         // 启动画面独立小 chunk：主包（4.85MB）解析期间 Electron 画不出东西，
         // 页面与脚本必须与主包完全解耦，才能先一步把画面画出来。
         boot: path.resolve(__dirname, 'boot.html'),
