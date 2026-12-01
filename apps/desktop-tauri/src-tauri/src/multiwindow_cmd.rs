@@ -452,6 +452,11 @@ pub fn spawn_boot_watchdog(app: &AppHandle) {
 
 // ── 主窗生命周期（对齐 ensureMainWindow L271-285 + createWindow 重建语义）──────
 
+/// 极简构建判定（identifier 区分）：主窗标题、托盘菜单共用同一事实源。
+fn main_window_is_lite(app: &AppHandle) -> bool {
+    app.config().identifier == "com.zplayer.lite"
+}
+
 /// 主窗存在则返回；不存在（关闭后托盘常驻 / 启动期）按 conf 同参数重建。
 pub fn ensure_main_window(app: &AppHandle) -> Option<WebviewWindow> {
     if let Some(win) = app.get_webview_window(MAIN_LABEL) {
@@ -466,16 +471,23 @@ pub fn ensure_main_window(app: &AppHandle) -> Option<WebviewWindow> {
 /// bootRevealed 分支）；builder 级 on_page_load 承载该逻辑。
 pub fn recreate_main_window(app: &AppHandle) -> Option<WebviewWindow> {
     BOOT.main_ready.store(false, Ordering::SeqCst);
+    // 标题随构建变体：极简（identifier com.zplayer.lite）→ ZPlayer Lite。
+    let title = if main_window_is_lite(app) { "ZPlayer Lite" } else { "ZPlayer Tauri" };
     let builder = WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::App("index.html".into()))
-        .title("ZPlayer Tauri")
+        .title(title)
         .inner_size(1280.0, 800.0)
         .min_inner_size(900.0, 600.0)
-        .decorations(false)
         .visible(false);
-    // macOS 标题文字隐藏（对齐 conf hiddenTitle / Electron titleBarStyle:'hidden'）；
-    // 独立于 styleMask，后续 apply_macos_main_titlebar 改掩码不会丢。
+    // macOS 要在**建窗时**就给 Titled + Overlay：运行时改 styleMask 只换来一条不透明的
+    // 28pt 标题栏（白条），contentView 不会重排——见 tauri.macos.conf.json 的同类配置。
+    // Windows 走自绘 WindowControls，必须无边框。
     #[cfg(target_os = "macos")]
-    let builder = builder.hidden_title(true);
+    let builder = builder
+        .decorations(true)
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
     // dev 态 CDP 端口（红线：重建窗与 conf 静态窗同待遇，漏了 dev 关窗重建后调不了试）
     #[cfg(debug_assertions)]
     let builder = builder.additional_browser_args(DEV_BROWSER_ARGS);
@@ -499,26 +511,7 @@ pub fn recreate_main_window(app: &AppHandle) -> Option<WebviewWindow> {
         }
     };
     attach_main_window_events(app, &win);
-    #[cfg(target_os = "macos")]
-    apply_macos_main_titlebar(&win);
     app.get_webview_window(MAIN_LABEL)
-}
-
-/// macOS 原生红绿灯补丁（语义对齐 Electron frame:false + titleBarStyle:'hidden'）：
-/// conf/重建都是 decorations:false（Windows 走自绘 WindowControls，macOS 渲染层
-/// v-if="!isMac" 不画），而 macOS 只有 Titled 掩码才给 traffic lights → 运行时补
-/// decorations(true) + Overlay 透明标题栏（内容延伸到标题栏下，只留红绿灯）。
-/// 标题文字由 hiddenTitle（conf）/ hidden_title（重建 builder）隐藏，不随掩码变更丢失。
-/// 两条主窗路径同待遇：conf 静态窗在 lib.rs setup、重建窗在 recreate 末尾，均在首次
-/// show 之前调用（窗口 visible:false，改掩码不闪）。侧栏 brand--mac 已留 36px 避让。
-#[cfg(target_os = "macos")]
-pub fn apply_macos_main_titlebar(win: &WebviewWindow) {
-    if let Err(e) = win.set_decorations(true) {
-        eprintln!("[macos] main set_decorations failed: {e}");
-    }
-    if let Err(e) = win.set_title_bar_style(tauri::TitleBarStyle::Overlay) {
-        eprintln!("[macos] main set_title_bar_style failed: {e}");
-    }
 }
 
 /// 主窗事件桥（conf 静态窗在 setup、重建窗在 recreate 后各挂一次）：
@@ -560,7 +553,12 @@ pub fn init_tray(app: &AppHandle) -> Result<(), String> {
     let sep = PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?;
     let quit =
         MenuItem::with_id(app, "tray-quit", "退出 ZPlayer", true, None::<String>).map_err(|e| e.to_string())?;
-    let menu = Menu::with_items(app, &[&show_main, &pet_toggle, &sep, &quit]).map_err(|e| e.to_string())?;
+    // 极简版没有宠物窗口，菜单里不出宠物项。
+    let menu = if main_window_is_lite(app) {
+        Menu::with_items(app, &[&show_main, &sep, &quit]).map_err(|e| e.to_string())?
+    } else {
+        Menu::with_items(app, &[&show_main, &pet_toggle, &sep, &quit]).map_err(|e| e.to_string())?
+    };
 
     let icon = tauri::image::Image::from_bytes(TRAY_PNG)
         .map_err(|e| format!("托盘图标解码失败: {e}"))?

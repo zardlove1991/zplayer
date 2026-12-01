@@ -57,8 +57,11 @@ export default defineConfig(() => {
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
-        pet: fileURLToPath(new URL('./pet.html', import.meta.url)),
-        lyric: fileURLToPath(new URL('./lyric.html', import.meta.url)),
+        // 极简版没有桌宠/桌面歌词窗口，不产出对应入口。
+        ...(minimal ? {} : {
+          pet: fileURLToPath(new URL('./pet.html', import.meta.url)),
+          lyric: fileURLToPath(new URL('./lyric.html', import.meta.url)),
+        }),
         // 启动画面独立小 chunk：主包（数 MB）解析期间窗口画不出东西，
         // 页面与脚本必须与主包完全解耦，才能先一步把画面画出来。
         boot: fileURLToPath(new URL('./boot.html', import.meta.url)),

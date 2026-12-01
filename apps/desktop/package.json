@@ -10,6 +10,8 @@
     "build": "vite build",
     "build:win": "cross-env VITE_PLATFORM=win vite build && electron-builder --win --x64 --publish never",
     "build:mac": "cross-env VITE_PLATFORM=mac vite build && electron-builder --mac --publish never",
+    "build:win:minimal": "cross-env VITE_APP_VARIANT=minimal vite build && electron-builder --win --x64 --publish never --config electron-builder.minimal.json",
+    "build:mac:minimal": "cross-env VITE_APP_VARIANT=minimal vite build && electron-builder --mac --publish never --config electron-builder.minimal.json",
     "preview": "vite preview",
     "check:electron": "node --check electron/main.js && node --check electron/preload.cjs",
     "test": "vitest run --passWithNoTests",

@@ -5,9 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "tauri dev --config src-tauri/tauri.dev.json",
+    "dev:mac": "tauri dev --config src-tauri/tauri.dev.json --config src-tauri/tauri.dev.macos.json",
     "dev:web": "vite",
+    "dev:web:minimal": "cross-env VITE_APP_VARIANT=minimal vite",
     "build": "vite build",
     "build:tauri": "tauri build",
+    "build:tauri:minimal": "cross-env VITE_APP_VARIANT=minimal tauri build --config src-tauri/tauri.minimal.json",
     "build:tauri:bin": "tauri build --no-bundle",
     "test": "vitest run --passWithNoTests",
     "typecheck": "vue-tsc --noEmit"
@@ -20,6 +23,7 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
+    "cross-env": "^10.1.0",
     "@unocss/vite": "^0.65.0",
     "@vitejs/plugin-vue": "^5.2.1",
     "@vitejs/plugin-vue-jsx": "^4.1.1",

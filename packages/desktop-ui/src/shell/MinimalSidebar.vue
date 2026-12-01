@@ -12,6 +12,10 @@ defineOptions({ name: 'MinimalSidebar' })
 const siteStore = useSiteStore()
 const router = useRouter()
 
+// macOS 原生红绿灯浮在内容上（Tauri Overlay 标题栏 / Electron titleBarStyle:hidden），
+// 品牌区让出 36px，避免 logo 被红绿灯压住（与全量 Sidebar 的 brand--mac 同口径）。
+const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent)
+
 // 导航表（唯一事实源）：新增极简入口只改这一处。
 const navItems = [
   { path: '/', icon: 'home', label: '首页' },
@@ -55,7 +59,7 @@ onUnmounted(() => window.removeEventListener('zplayer-nav', onNav))
 <template>
   <aside class="sidebar -no-drag">
     <!-- 品牌区：内联 SVG + 文字（不做全量的 WebGL 玻璃揭示） -->
-    <div class="brand">
+    <div class="brand" :class="{ 'brand--mac': isMac }">
       <svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <rect x="3" y="4" width="18" height="16" rx="4" />
         <path d="M10 9.2a.8.8 0 0 1 1.21-.68l3.9 2.8a.8.8 0 0 1 0 1.36l-3.9 2.8A.8.8 0 0 1 10 14.8z" fill="currentColor" stroke="none" />
@@ -113,6 +117,7 @@ onUnmounted(() => window.removeEventListener('zplayer-nav', onNav))
   gap: 10px;
   padding: 4px 8px 16px;
 }
+.brand--mac { padding-top: 36px; }
 .brand-mark {
   width: 26px;
   height: 26px;

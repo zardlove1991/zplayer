@@ -198,16 +198,20 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 multiwindow_cmd::attach_main_window_events(&handle, &window);
             }
-            // macOS 原生红绿灯：conf 静态主窗补丁（重建窗在 recreate_main_window 内同待遇）
-            #[cfg(target_os = "macos")]
-            if let Some(window) = app.get_webview_window("main") {
-                multiwindow_cmd::apply_macos_main_titlebar(&window);
+            // 极简构建主窗标题（Windows 任务栏可见；macOS 由 hiddenTitle 隐藏标题文字）。
+            if app.config().identifier == "com.zplayer.lite" {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.set_title("ZPlayer Lite");
+                }
             }
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| match event {
+            // 窗口全关（code:None = 用户交互触发）：宠物窗存活则常驻托盘不退出
+            // （对齐 Electron window-all-closed 的宠物守卫）；code:Some（app.exit 菜单
+            // 退出/重启）不拦。
             // 窗口全关（code:None = 用户交互触发）：宠物窗存活则常驻托盘不退出
             // （对齐 Electron window-all-closed 的宠物守卫）；code:Some（app.exit 菜单
             // 退出/重启）不拦。
