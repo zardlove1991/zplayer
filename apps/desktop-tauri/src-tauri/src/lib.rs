@@ -9,10 +9,20 @@ pub mod app_cmds;
 pub mod cache_cmd;
 pub mod cache_fs;
 pub mod cache_protocol;
+pub mod dlna_cmd;
+pub mod doh_cmd;
+pub mod ext_bridge_cmd;
 pub mod http_cmd;
+pub mod local_http;
+pub mod media_cmd;
 pub mod multiwindow_cmd;
+pub mod tv_pairing_cmd;
+pub mod tvbox_cmd;
 mod shortcuts_cmd;
+pub mod share_cmd;
+mod share_page;
 mod stream_protocol;
+pub mod tts_cmd;
 
 use tauri::Manager;
 use tauri::webview::PageLoadEvent;
@@ -150,6 +160,42 @@ pub fn run() {
             cache_cmd::cache_mp4_list,
             cache_cmd::cache_mp4_export,
             cache_cmd::cache_mp4_cancel,
+            // 局域网海报分享（Rust share-server + resolve-request 事件桥）
+            share_cmd::share_prepare,
+            share_cmd::share_resolve_reply,
+            share_cmd::share_list,
+            share_cmd::share_revoke,
+            share_cmd::share_save_file,
+            // 原生文件对话框能力（Electron legacyServices 之外的两处缺口）
+            app_cmds::subtitle_pick_and_read,
+            app_cmds::wallpaper_download,
+            // 本地媒体 / WebDAV 流服务（/local 页面）
+            media_cmd::local_pick,
+            media_cmd::webdav_media_register,
+            media_cmd::webdav_media_remove,
+            // 服务型：TVBox 本地脚本 / 浏览器扩展桥 / TV 配对
+            tvbox_cmd::tvbox_select_directory,
+            tvbox_cmd::tvbox_scan_scripts,
+            tvbox_cmd::tvbox_start_server,
+            tvbox_cmd::tvbox_stop_server,
+            tvbox_cmd::tvbox_server_status,
+            tvbox_cmd::drpy_ensure,
+            tvbox_cmd::drpy_status,
+            ext_bridge_cmd::ext_bridge_sites_set,
+            ext_bridge_cmd::ext_bridge_continue_watch_set,
+            ext_bridge_cmd::ext_bridge_status,
+            tv_pairing_cmd::tv_pairing_start,
+            tv_pairing_cmd::tv_pairing_stop,
+            tv_pairing_cmd::tv_pairing_status,
+            // DLNA 投屏 + Edge TTS 哑管道
+            dlna_cmd::dlna_search,
+            dlna_cmd::dlna_cast,
+            dlna_cmd::dlna_control,
+            tts_cmd::tts_open,
+            tts_cmd::tts_send,
+            tts_cmd::tts_close,
+            doh_cmd::doh_get,
+            doh_cmd::doh_set,
         ])
         // app 级 on_page_load：静态配置主窗（conf windows）没有 builder 钩子，在此按
         // label 过滤挂「ready-to-show ≈ PageLoadEvent::Finished」→ boot 双条件揭示；

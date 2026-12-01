@@ -18,6 +18,22 @@ export interface DesktopCapabilities {
   updater: boolean
   globalShortcuts: boolean
   legacyServices: boolean
+  /** 局域网海报分享：Electron 随 legacyServices 开放；Tauri 经 share_cmd.rs 独立接线后开放。
+   *  消费方一律用 `legacyServices || share` 判定，避免为单个能力放开整个 legacy 面。 */
+  share?: boolean
+  /** 原生文件对话框 + 本地文件读写（字幕/壁纸等）：Electron 随 legacyServices 开放；
+   *  Tauri 经 rfd + Rust 命令开放。消费方用 `legacyServices || localFiles` 判定。 */
+  localFiles?: boolean
+  /** TVBox/drrpy 本地脚本服务；Electron 随 legacyServices，Tauri 经 tvbox_cmd.rs 接线。 */
+  tvbox?: boolean
+  /** 浏览器扩展源桥；Electron 随 legacyServices，Tauri 经 ext_bridge_cmd.rs 接线。 */
+  extBridge?: boolean
+  /** TV 局域网配对；Electron 随 legacyServices，Tauri 经 tv_pairing_cmd.rs 接线。 */
+  tvPairing?: boolean
+  /** DLNA 投屏（SSDP + AVTransport）；Electron 随 legacyServices，Tauri 经 dlna_cmd.rs。 */
+  dlna?: boolean
+  /** Edge TTS 哑管道；Electron 随 legacyServices，Tauri 经 tts_cmd.rs。 */
+  tts?: boolean
   /** P5.1 多窗口域：pet/lyric/boot 三窗 + 托盘 + Boss Key + 深链（zplayer-tauri://）。
    *  Electron 恒 true（原生具备）；Tauri P5.1 起经 multiwindow_cmd.rs 接线后 true。
    *  消费门控一律 `legacyServices || multiWindow`（两壳统一路径）。 */
@@ -93,7 +109,7 @@ export type DesktopEventChannel =
   | `deep-link:${string}` | `zplayer:ext-collection:${string}` | `update:${string}`
   | 'boss-key:toggle' | 'global-shortcut:action' | 'lyric:update'
   | 'zplayer-cache:download-progress' | `zplayer-cache:mp4:${string}` | `zplayer:torrent:${string}`
-  | 'zplayer:share:resolve-request' | 'tv-pairing:event'
+  | 'zplayer:share:resolve-request' | 'tv-pairing:event' | 'zplayer:tts:frame'
 
 /** P1 仅用于收编既有高级服务；新功能不得新增到这里。 */
 export interface DesktopLegacyBridge {

@@ -68,7 +68,8 @@ export function useTvPairing(buildPayload: () => ConfigTransferPayload) {
   }
 
   async function start() {
-    if (!getDesktopPlatform().capabilities.legacyServices || starting.value) return
+    const caps = getDesktopPlatform().capabilities
+    if ((!caps.legacyServices && !caps.tvPairing) || starting.value) return
 
     starting.value = true
     errorMessage.value = ''
@@ -124,7 +125,7 @@ export function useTvPairing(buildPayload: () => ConfigTransferPayload) {
   }
 
   const pairingPlatform = getDesktopPlatform()
-  const removeListener = pairingPlatform.capabilities.legacyServices
+  const removeListener = pairingPlatform.capabilities.legacyServices || pairingPlatform.capabilities.tvPairing
     ? pairingPlatform.legacy.on<TvPairingEvent>('tv-pairing:event', onPairingEvent)
     : undefined
 
@@ -132,7 +133,7 @@ export function useTvPairing(buildPayload: () => ConfigTransferPayload) {
     clearCountdown()
     removeListener?.()
     const platform = getDesktopPlatform()
-    if (platform.capabilities.legacyServices) void platform.legacy.invoke('tv-pairing:stop')
+    if (platform.capabilities.legacyServices || platform.capabilities.tvPairing) void platform.legacy.invoke('tv-pairing:stop')
   })
 
   return {

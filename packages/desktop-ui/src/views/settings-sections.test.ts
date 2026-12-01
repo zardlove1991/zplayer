@@ -6,15 +6,16 @@ import {
 
 // P4 发布门槛（ADR 0004 第 9 条）+ 设置整合（2026-11-20）：hub 注册表/深链别名/
 // tab 级 capability 过滤的唯一事实源测试。
-const fullCaps = { legacyServices: true, globalShortcuts: true, videoCache: true }
-const tauriCaps = { legacyServices: false, globalShortcuts: true, videoCache: true }
+const fullCaps = { legacyServices: true, globalShortcuts: true, videoCache: true, share: true, localFiles: true, tvbox: true, extBridge: true }
+const tauriCaps = { legacyServices: false, globalShortcuts: true, videoCache: true, share: true, localFiles: true, tvbox: true, extBridge: true }
+const noShareCaps = { legacyServices: false, globalShortcuts: true, videoCache: true }
 
 describe('hub 注册表一致性', () => {
   it('每个 hub 的 tab requires 合法，hub id 在白名单', () => {
     for (const [hubId, tabs] of Object.entries(SETTINGS_HUBS)) {
       expect(SETTINGS_SECTIONS).toContain(hubId)
       for (const tab of tabs!) {
-        if (tab.requires) expect(['legacyServices', 'globalShortcuts', 'videoCache']).toContain(tab.requires)
+        if (tab.requires) expect(['legacyServices', 'globalShortcuts', 'videoCache', 'share', 'localFiles', 'tvbox', 'extBridge']).toContain(tab.requires)
       }
     }
   })
@@ -27,10 +28,11 @@ describe('hub 注册表一致性', () => {
 })
 
 describe('内容源 hub capability（tab 级）', () => {
-  it('tvbox tab 依赖 legacyServices，其余恒可用', () => {
+  it('tvbox tab 由 tvbox 能力门控（Electron 随 legacyServices），Tauri 可见', () => {
     const tabs = SETTINGS_HUBS['content-sources']!
     const tvbox = tabs.find(t => t.id === 'tvbox')!
-    expect(isTabAvailable(tvbox, tauriCaps)).toBe(false)
+    expect(isTabAvailable(tvbox, tauriCaps)).toBe(true)
+    expect(isTabAvailable(tvbox, noShareCaps)).toBe(false)
     expect(isTabAvailable(tvbox, fullCaps)).toBe(true)
     for (const id of ['sources', 'aggregate-plugin', 'rule-debug']) {
       expect(isTabAvailable(tabs.find(t => t.id === id)!, tauriCaps)).toBe(true)
@@ -78,10 +80,19 @@ describe('深链解析（别名永久兼容）', () => {
       expect(resolveSettingsTab(id)).toBe(id)
     }
   })
-  it('share tab 依赖 legacyServices，hub 在 Tauri 仍显示', () => {
+  it('share tab 由独立 share 能力门控（Electron 随 legacyServices 开放），hub 在 Tauri 仍显示', () => {
     const tabs = SETTINGS_HUBS['sync-share']!
-    expect(isTabAvailable(tabs.find(t => t.id === 'share')!, tauriCaps)).toBe(false)
+    const share = tabs.find(t => t.id === 'share')!
+    expect(isTabAvailable(share, tauriCaps)).toBe(true)
+    expect(isTabAvailable(share, noShareCaps)).toBe(false)
+    expect(isTabAvailable(share, { ...noShareCaps, legacyServices: true })).toBe(true)
     expect(isSectionAvailable('sync-share', tauriCaps)).toBe(true)
+  })
+  it('壁纸 tab 由 localFiles 能力门控（Electron 随 legacyServices 开放），Tauri 可见', () => {
+    const tabs = SETTINGS_HUBS['appearance-home']!
+    const wallpaper = tabs.find(t => t.id === 'wallpaper')!
+    expect(isTabAvailable(wallpaper, tauriCaps)).toBe(true)
+    expect(isTabAvailable(wallpaper, noShareCaps)).toBe(false)
   })
   it('扩展与集成旧 id 解析到 hub + tab', () => {
     for (const id of ['ai', 'pan', 'emby', 'extension-bridge']) {
@@ -89,9 +100,10 @@ describe('深链解析（别名永久兼容）', () => {
       expect(resolveSettingsTab(id)).toBe(id)
     }
   })
-  it('Tauri 隐藏 pan/extension-bridge tab，hub 仍显示 2 tab', () => {
+  it('Tauri 显示 extension-bridge 但隐藏 pan tab，hub 仍可用', () => {
     const tabs = SETTINGS_HUBS['integrations']!
-    expect(tabs.filter(t => isTabAvailable(t, tauriCaps)).map(t => t.id)).toEqual(['ai', 'emby'])
+    expect(tabs.filter(t => isTabAvailable(t, tauriCaps)).map(t => t.id)).toEqual(['ai', 'emby', 'extension-bridge'])
+    expect(isTabAvailable(tabs.find(t => t.id === 'extension-bridge')!, noShareCaps)).toBe(false)
     expect(isSectionAvailable('integrations', tauriCaps)).toBe(true)
   })
   it('播放/磁力旧 id 解析到 hub + tab', () => {

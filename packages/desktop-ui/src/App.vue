@@ -337,7 +337,7 @@ onMounted(async () => {
   if (getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.multiWindow) getDesktopPlatform().legacy.on('deep-link:play', playDeepLink)
   // 浏览器插件收藏/观看记录合并（源桥 POST /api/collection → 主进程转发）：合并进
   // history/favorite store 后走既有 WebDAV 同步管道上传（插件不碰 WebDAV，凭据不出桌面端）
-  if (getDesktopPlatform().capabilities.legacyServices) getDesktopPlatform().legacy.on('zplayer:ext-collection:merge', (payload: {
+  if (getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.extBridge) getDesktopPlatform().legacy.on('zplayer:ext-collection:merge', (payload: {
     history?: Array<Parameters<ReturnType<typeof useHistoryStore>['upsert']>[0]>
     favorites?: { action: 'add' | 'remove', item: { id: string, siteId: string, name: string, pic?: string, addedAt: number } }[]
   }) => {

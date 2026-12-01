@@ -20,7 +20,10 @@ encoding_rs = "0.8"
 rfd = "0.15"
 open = "5"
 # cancel_key 取消面（Notify 信号竞速 + select! 宏）；time = 缓存下载空闲超时（P4 Task 3）
-tokio = { version = "1", default-features = false, features = ["sync", "macros", "time"] }
+tokio = { version = "1", default-features = false, features = ["sync", "macros", "time", "rt", "rt-multi-thread", "net"] }
+# Edge TTS 哑管道：需自定义 Origin/UA 握手头（浏览器 WebSocket 做不到）+ WS 帧透传
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+futures-util = "0.3"
 # 缓存磁盘信息（zplayer-cache:disk-info，对齐 Electron fsp.statfs）
 fs4 = "0.13"
 # 全局媒体快捷键（P4 Task 4，语义对齐 Electron shortcuts-service.js）

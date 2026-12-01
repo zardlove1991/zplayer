@@ -188,6 +188,93 @@ describe('TauriPlatform 适配器回归锁（P4 审核缺口）', () => {
   })
 })
 
+describe('Tauri 原生文件/媒体桥映射（P2 缺口补齐）', () => {
+  beforeEach(() => {
+    invokeMock.mockReset()
+    invokeMock.mockResolvedValue(undefined)
+  })
+
+  it('字幕/壁纸/本地媒体/WebDAV 媒体通道映射 Rust 命令，参数形态对齐契约', async () => {
+    await platform.legacy.invoke('zplayer:subtitle:pick-and-read')
+    expect(invokeMock).toHaveBeenLastCalledWith('subtitle_pick_and_read')
+
+    await platform.legacy.invoke('wallpaper-download', { url: 'https://x/a.jpg', title: '墙纸' })
+    expect(invokeMock).toHaveBeenLastCalledWith('wallpaper_download', { url: 'https://x/a.jpg', title: '墙纸' })
+
+    await platform.legacy.invoke('zplayer:local:pick', { folder: true })
+    expect(invokeMock).toHaveBeenLastCalledWith('local_pick', { folder: true })
+
+    const input = { baseUrl: 'https://dav.example', username: 'u', password: 'p' }
+    await platform.legacy.invoke('zplayer:webdav-media:register', input)
+    expect(invokeMock).toHaveBeenLastCalledWith('webdav_media_register', { input })
+
+    await platform.legacy.invoke('zplayer:webdav-media:remove', 'acc-1')
+    expect(invokeMock).toHaveBeenLastCalledWith('webdav_media_remove', { accId: 'acc-1' })
+  })
+})
+
+describe('Tauri 服务型通道映射（TVBox / 扩展桥 / TV 配对）', () => {
+  beforeEach(() => {
+    invokeMock.mockReset()
+    invokeMock.mockResolvedValue(undefined)
+  })
+
+  it('各服务通道映射到 Rust 命令，参数形态对齐契约', async () => {
+    await platform.legacy.invoke('zplayer:ext-bridge:sites:set', [{ name: 'A', url: 'https://a' }])
+    expect(invokeMock).toHaveBeenLastCalledWith('ext_bridge_sites_set', { sites: [{ name: 'A', url: 'https://a' }] })
+    await platform.legacy.invoke('zplayer:ext-bridge:continue-watch:set', [{ id: 'x' }])
+    expect(invokeMock).toHaveBeenLastCalledWith('ext_bridge_continue_watch_set', { items: [{ id: 'x' }] })
+    await platform.legacy.invoke('zplayer:ext-bridge:status')
+    expect(invokeMock).toHaveBeenLastCalledWith('ext_bridge_status')
+
+    await platform.legacy.invoke('tvbox:select-directory')
+    expect(invokeMock).toHaveBeenLastCalledWith('tvbox_select_directory')
+    await platform.legacy.invoke('tvbox:scan-scripts', 'D:/scripts')
+    expect(invokeMock).toHaveBeenLastCalledWith('tvbox_scan_scripts', { dir: 'D:/scripts' })
+    await platform.legacy.invoke('tvbox:start-server', 'D:/scripts')
+    expect(invokeMock).toHaveBeenLastCalledWith('tvbox_start_server', { dir: 'D:/scripts' })
+    await platform.legacy.invoke('tvbox:stop-server')
+    expect(invokeMock).toHaveBeenLastCalledWith('tvbox_stop_server')
+    await platform.legacy.invoke('tvbox:server-status')
+    expect(invokeMock).toHaveBeenLastCalledWith('tvbox_server_status')
+    await platform.legacy.invoke('zplayer:drpy:ensure')
+    expect(invokeMock).toHaveBeenLastCalledWith('drpy_ensure')
+    await platform.legacy.invoke('zplayer:drpy:status')
+    expect(invokeMock).toHaveBeenLastCalledWith('drpy_status')
+
+    await platform.legacy.invoke('tv-pairing:start', { payload: 'zpcfg3:xxx', pin: '123456' })
+    expect(invokeMock).toHaveBeenLastCalledWith('tv_pairing_start', { payload: 'zpcfg3:xxx', pin: '123456' })
+    await platform.legacy.invoke('tv-pairing:status')
+    expect(invokeMock).toHaveBeenLastCalledWith('tv_pairing_status')
+    await platform.legacy.invoke('tv-pairing:stop')
+    expect(invokeMock).toHaveBeenLastCalledWith('tv_pairing_stop')
+  })
+})
+
+describe('Tauri 播放增强通道映射（DLNA / Edge TTS）', () => {
+  beforeEach(() => {
+    invokeMock.mockReset()
+    invokeMock.mockResolvedValue(undefined)
+  })
+
+  it('DoH 配置读写映射到 Rust 命令', async () => {
+    await platform.network.getDohConfig()
+    expect(invokeMock).toHaveBeenLastCalledWith('doh_get')
+    const config = { enabled: true, endpoint: 'https://doh.pub/dns-query' }
+    await platform.network.setDohConfig(config)
+    expect(invokeMock).toHaveBeenLastCalledWith('doh_set', { config })
+  })
+
+  it('DLNA 三通道与 TTS 哑管道命令参数形态对齐', async () => {
+    await platform.legacy.invoke('zplayer:dlna:search')
+    expect(invokeMock).toHaveBeenLastCalledWith('dlna_search')
+    await platform.legacy.invoke('zplayer:dlna:cast', { controlURL: 'http://tv/ctrl', url: 'https://v/1.mp4', title: '片' })
+    expect(invokeMock).toHaveBeenLastCalledWith('dlna_cast', { controlUrl: 'http://tv/ctrl', url: 'https://v/1.mp4', title: '片' })
+    await platform.legacy.invoke('zplayer:dlna:control', { controlURL: 'http://tv/ctrl', action: 'Seek', positionSeconds: 90 })
+    expect(invokeMock).toHaveBeenLastCalledWith('dlna_control', { controlUrl: 'http://tv/ctrl', action: 'Seek', positionSeconds: 90 })
+  })
+})
+
 // 依赖约束回归锁（2026-11-20 宠物窗透明黑底事故）：对各 @zplayer/desktop-ui 只能
 // `import type`。值导入会经 barrel → bootstrap/createDesktopApp.ts → `import '../style.css'`
 // 把全局样式漏进 pet/lyric 页，`body { background: var(--bg-base) }` 让透明窗变实心深色块。

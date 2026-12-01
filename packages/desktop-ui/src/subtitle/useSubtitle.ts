@@ -74,7 +74,7 @@ export function useSubtitle(options: {
 
   /** 本地文件：走主进程文件选择 + 读字节（base64 过桥） */
   async function loadLocal(): Promise<void> {
-    if (!getDesktopPlatform().capabilities.legacyServices) {
+    if (!getDesktopPlatform().capabilities.legacyServices && !getDesktopPlatform().capabilities.localFiles) {
       options.notify('仅桌面端支持')
       return
     }

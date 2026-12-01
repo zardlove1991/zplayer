@@ -13,6 +13,7 @@ import type { DesktopPlatform, DesktopLegacyBridge, DesktopInvokeChannel, Deskto
 import { DesktopPlatformError } from '../../../../packages/desktop-ui/src/platform/types'
 import { createVideoCachePlatform } from '../../../../packages/desktop-ui/src/utils/video-cache/fs-adapter'
 import { buildResourceHeaders } from '../../../../packages/desktop-ui/src/platform/host-policy.js'
+import { setEdgeTtsBridge } from '../../../../packages/shared/src/novel/tts/edge-transport'
 
 export function createTauriPlatform(): DesktopPlatform {
   const capabilities = {
@@ -26,6 +27,16 @@ export function createTauriPlatform(): DesktopPlatform {
     // P5.1 多窗口域（pet/lyric/boot 三窗 + 托盘 + Boss Key + 深链 zplayer-tauri://）
     multiWindow: true,
     legacyServices: false,
+    // 局域网海报分享由 Rust share_cmd.rs 独立服务（不放开整个 legacy 面）
+    share: true,
+    // 原生文件对话框：字幕读取 / 壁纸保存（rfd + Rust 命令）
+    localFiles: true,
+    // 服务型能力（各自 Rust 命令，不放开整个 legacy 面）
+    tvbox: true,
+    extBridge: true,
+    tvPairing: true,
+    dlna: true,
+    tts: true,
     // WebView2 无 ACAO 注入（Electron 非全量分流）：全部 HTTP 走 Rust http_fetch
     forceNetworkBridge: true,
   }
@@ -114,6 +125,52 @@ export function createTauriPlatform(): DesktopPlatform {
     return invoke(route.cmd, args) as Promise<T>
   }
 
+  // 局域网海报分享（Rust share_cmd.rs）：prepare 登记条目 → resolve-request 事件转发
+  // 渲染层解析 → resolve-reply 回投；剪贴板图片走 WebView Clipboard API（无原生剪贴板插件）。
+  const SHARE_CHANNEL_TO_COMMAND: Record<string, { cmd: string, args?: (data: any) => Record<string, unknown> }> = {
+    'zplayer:share:prepare': { cmd: 'share_prepare', args: d => ({ payload: d }) },
+    'zplayer:share:resolve-reply': { cmd: 'share_resolve_reply', args: d => ({ payload: d }) },
+    'zplayer:share:list': { cmd: 'share_list' },
+    'zplayer:share:revoke': { cmd: 'share_revoke', args: d => ({ id: d?.id }) },
+    'zplayer:share:save-file': {
+      cmd: 'share_save_file',
+      args: d => ({
+        dataUrl: d?.dataUrl,
+        bytes: d?.bytes ? Array.from(d.bytes as Uint8Array) : undefined,
+        filename: d?.filename,
+      }),
+    },
+  }
+
+  async function copyPngToClipboard(dataUrl: unknown): Promise<boolean> {
+    if (typeof dataUrl !== 'string' || !/^data:image\/png;base64,/.test(dataUrl)) return false
+    const binary = atob(dataUrl.slice('data:image/png;base64,'.length))
+    const bytes = Uint8Array.from(binary, ch => ch.charCodeAt(0))
+    await navigator.clipboard.write([
+      new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) }),
+    ])
+    return true
+  }
+
+  async function invokeShareChannel<T>(channel: string, data: any): Promise<T> {
+    if (channel === 'zplayer:share:copy-image' || channel === 'zplayer:share:weixin-image') {
+      const ok = await copyPngToClipboard(data?.dataUrl).catch(() => false)
+      const launched = ok && channel === 'zplayer:share:weixin-image'
+        ? await invoke('open_external', { raw: 'weixin://' }).then(() => true).catch(() => false)
+        : false
+      return { ok, launched } as T
+    }
+    if (channel === 'zplayer:share:weixin-file') {
+      // 文件型没有 CF_HDROP 桥：降级为保存到下载目录，不伪装成已拉起微信
+      const saved = await invokeShareChannel<{ ok: boolean }>('zplayer:share:save-file', data)
+      return { ...saved, launched: false } as T
+    }
+    const route = SHARE_CHANNEL_TO_COMMAND[channel]
+    if (!route) unsupported('高级服务')
+    const args = route.args ? route.args(data) : {}
+    return invoke(route.cmd, args) as Promise<T>
+  }
+
   // legacy 桩语义与真桥对齐：invoke 走 async reject（调用方的 .catch 链能兜住——
   // 同步 throw 会绕过 .catch 变未捕获异常，TorrentClipboardHost 实测踩过）；
   // on 对 Tauri 能真实服务的事件源真订阅（global-shortcut:action / zplayer-cache:*），
@@ -130,6 +187,76 @@ export function createTauriPlatform(): DesktopPlatform {
       if (typeof channel === 'string' && (channel.startsWith('pet-window:') || channel.startsWith('lyric-window:') || channel === 'zplayer:reader:open' || channel === 'zplayer:deep-link:take' || channel === 'app:quit')) {
         return await invokeMultiwindowChannel<T>(channel, data)
       }
+      if (typeof channel === 'string' && channel.startsWith('zplayer:share:')) {
+        return await invokeShareChannel<T>(channel, data)
+      }
+      if (channel === 'zplayer:subtitle:pick-and-read') {
+        return invoke('subtitle_pick_and_read') as Promise<T>
+      }
+      if (channel === 'wallpaper-download') {
+        const opts = data as { url?: string, title?: string } | undefined
+        return invoke('wallpaper_download', { url: opts?.url, title: opts?.title }) as Promise<T>
+      }
+      if (channel === 'zplayer:local:pick') {
+        return invoke('local_pick', { folder: (data as { folder?: boolean } | undefined)?.folder === true }) as Promise<T>
+      }
+      if (channel === 'zplayer:webdav-media:register') {
+        return invoke('webdav_media_register', { input: data }) as Promise<T>
+      }
+      if (channel === 'zplayer:webdav-media:remove') {
+        return invoke('webdav_media_remove', { accId: data }) as Promise<T>
+      }
+      if (channel === 'zplayer:ext-bridge:sites:set') {
+        return invoke('ext_bridge_sites_set', { sites: data }) as Promise<T>
+      }
+      if (channel === 'zplayer:ext-bridge:continue-watch:set') {
+        return invoke('ext_bridge_continue_watch_set', { items: data }) as Promise<T>
+      }
+      if (channel === 'zplayer:ext-bridge:status') {
+        return invoke('ext_bridge_status') as Promise<T>
+      }
+      if (channel === 'tvbox:select-directory') {
+        return invoke('tvbox_select_directory') as Promise<T>
+      }
+      if (channel === 'tvbox:scan-scripts') {
+        return invoke('tvbox_scan_scripts', { dir: data }) as Promise<T>
+      }
+      if (channel === 'tvbox:start-server') {
+        return invoke('tvbox_start_server', { dir: data }) as Promise<T>
+      }
+      if (channel === 'tvbox:stop-server') {
+        return invoke('tvbox_stop_server') as Promise<T>
+      }
+      if (channel === 'tvbox:server-status') {
+        return invoke('tvbox_server_status') as Promise<T>
+      }
+      if (channel === 'zplayer:drpy:ensure') {
+        return invoke('drpy_ensure') as Promise<T>
+      }
+      if (channel === 'zplayer:drpy:status') {
+        return invoke('drpy_status') as Promise<T>
+      }
+      if (channel === 'tv-pairing:start') {
+        const opts = data as { payload?: string, pin?: string } | undefined
+        return invoke('tv_pairing_start', { payload: opts?.payload, pin: opts?.pin }) as Promise<T>
+      }
+      if (channel === 'tv-pairing:stop') {
+        return invoke('tv_pairing_stop') as Promise<T>
+      }
+      if (channel === 'tv-pairing:status') {
+        return invoke('tv_pairing_status') as Promise<T>
+      }
+      if (channel === 'zplayer:dlna:search') {
+        return invoke('dlna_search') as Promise<T>
+      }
+      if (channel === 'zplayer:dlna:cast') {
+        const opts = data as { controlURL?: string, url?: string, title?: string } | undefined
+        return invoke('dlna_cast', { controlUrl: opts?.controlURL, url: opts?.url, title: opts?.title }) as Promise<T>
+      }
+      if (channel === 'zplayer:dlna:control') {
+        const opts = data as { controlURL?: string, action?: string, positionSeconds?: number } | undefined
+        return invoke('dlna_control', { controlUrl: opts?.controlURL, action: opts?.action, positionSeconds: opts?.positionSeconds }) as Promise<T>
+      }
       unsupported('高级服务')
     },
     on: (channel, callback) => {
@@ -143,6 +270,27 @@ export function createTauriPlatform(): DesktopPlatform {
       }
       // zplayer-cache 事件（P4 Task 3）：下载进度 / mp4 导出进度与完成，Rust emit
       if (channel === 'zplayer-cache:download-progress' || channel.startsWith('zplayer-cache:mp4:')) {
+        const un = listen(channel, (event) => {
+          callback(event.payload as any)
+        })
+        return () => { void un.then(off => off()) }
+      }
+      // Edge TTS 帧（Rust WS 哑管道 emit）
+      if (channel === 'zplayer:tts:frame') {
+        const un = listen(channel, (event) => {
+          callback(event.payload as any)
+        })
+        return () => { void un.then(off => off()) }
+      }
+      // TV 配对状态/完成事件（Rust UDP+HTTP 服务 emit）
+      if (channel === 'tv-pairing:event') {
+        const un = listen(channel, (event) => {
+          callback(event.payload as any)
+        })
+        return () => { void un.then(off => off()) }
+      }
+      // 局域网分享解析请求：Rust HTTP 服务 emit → 渲染层 useSharePoster 按 shareId 分派
+      if (channel === 'zplayer:share:resolve-request') {
         const un = listen(channel, (event) => {
           callback(event.payload as any)
         })
@@ -204,6 +352,15 @@ export function createTauriPlatform(): DesktopPlatform {
     }
   }
 
+  // Edge TTS 显式桥：与 Electron 同契约（open/send/close + frame 事件），
+  // 让 shared 的 EdgeSynthesisSession 走哑管道而非浏览器 WS（自定义头握手必 403）。
+  setEdgeTtsBridge({
+    open: url => invoke('tts_open', { url }) as Promise<{ ok?: boolean, channelId?: string, error?: string }>,
+    send: (channelId, text) => invoke('tts_send', { channelId, text }) as Promise<{ ok?: boolean, error?: string }>,
+    close: channelId => invoke('tts_close', { channelId }),
+    onFrame: callback => legacyStub.on('zplayer:tts:frame', callback as (payload: unknown) => void),
+  })
+
   return {
     capabilities,
     network: {
@@ -227,9 +384,9 @@ export function createTauriPlatform(): DesktopPlatform {
           throw toPlatformError(err)
         }
       },
-      // DoH 是 Electron 主进程专属能力（undici dispatcher）；Tauri P2 无对应面，按禁用处理
-      getDohConfig: async () => undefined,
-      setDohConfig: async () => ({ ok: false }),
+      // DoH 配置在 Tauri 持久化到 appData；active 恒 false（reqwest 无 dispatcher 装配点）
+      getDohConfig: () => invoke<{ active?: boolean, enabled: boolean, endpoint: string } | undefined>('doh_get'),
+      setDohConfig: config => invoke<{ ok: boolean }>('doh_set', { config }),
       // 频道测速（P4）：Rust channel_speed_test 命令（DNS 判 IP 族 + Range 0-1 首字节延迟），
       // 语义对齐 Electron zplayer:channel-speed-test {ok, latency, ipVersion?}
       speedTest: url => invoke('channel_speed_test', { url }) as Promise<{ ok: boolean, latency?: number, ipVersion?: string, error?: string }>,

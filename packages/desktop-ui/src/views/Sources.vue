@@ -408,7 +408,7 @@ function openTvboxModal() {
 }
 
 async function refreshTvboxStatus() {
-  if (!getDesktopPlatform().capabilities.legacyServices) return
+  if (!(getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.tvbox)) return
   try {
     const res = await getDesktopPlatform().legacy.invoke<any>('tvbox:server-status')
     if (res?.info) tvboxServer.value = res.info
@@ -416,7 +416,7 @@ async function refreshTvboxStatus() {
 }
 
 async function chooseTvboxDir() {
-  if (!getDesktopPlatform().capabilities.legacyServices) { showToast({ title: '仅桌面端可用' }); return }
+  if (!(getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.tvbox)) { showToast({ title: '仅桌面端可用' }); return }
   tvboxScanning.value = true
   try {
     const pick = await getDesktopPlatform().legacy.invoke<any>('tvbox:select-directory')
@@ -430,7 +430,7 @@ async function chooseTvboxDir() {
 }
 
 async function ensureTvboxServer() {
-  if (!getDesktopPlatform().capabilities.legacyServices || !tvboxDir.value) return null
+  if (!(getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.tvbox) || !tvboxDir.value) return null
   if (tvboxServer.value.running && tvboxServer.value.dir === tvboxDir.value) return tvboxServer.value
   try {
     const res = await getDesktopPlatform().legacy.invoke<any>('tvbox:start-server', tvboxDir.value)
@@ -490,7 +490,7 @@ async function addAllTvboxScripts() {
 }
 
 async function stopTvboxServer() {
-  if (!getDesktopPlatform().capabilities.legacyServices) return
+  if (!(getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.tvbox)) return
   try {
     const res = await getDesktopPlatform().legacy.invoke<any>('tvbox:stop-server')
     if (res?.info) tvboxServer.value = res.info

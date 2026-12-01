@@ -82,14 +82,20 @@ function fmtSize(size: number): string {
   return `${(size / 1024).toFixed(0)} KB`
 }
 
-async function pick() {
+/** 桌面桥：Electron 随 legacyServices，Tauri 经 localFiles + 原生对话框接线。 */
+function desktopLegacy() {
+  const caps = getDesktopPlatform().capabilities
+  return caps.legacyServices || caps.localFiles ? getDesktopPlatform().legacy : undefined
+}
+
+async function pick(pickFolder = false) {
   if (busy.value) return
   busy.value = true
   hint.value = ''
   try {
-    // capability 判定（原 window 桥判定收编）：legacy 不可用时 res=undefined，仍走下方 !res?.ok 降级分支
-    const legacy = getDesktopPlatform().capabilities.legacyServices ? getDesktopPlatform().legacy : undefined
-    const res = await legacy?.invoke<any>('zplayer:local:pick')
+    // capability 判定：legacy 不可用时 res=undefined，仍走下方 !res?.ok 降级分支
+    const legacy = desktopLegacy()
+    const res = await legacy?.invoke<any>('zplayer:local:pick', { folder: pickFolder })
     if (!res?.ok) {
       hint.value = res?.error || '本地播放需要桌面服务，此版本暂未开放'
       return
@@ -157,7 +163,7 @@ async function addDavAccount() {
   davAdding.value = true
   davHint.value = ''
   try {
-    const legacy = getDesktopPlatform().capabilities.legacyServices ? getDesktopPlatform().legacy : undefined
+    const legacy = desktopLegacy()
     const res = await legacy?.invoke<any>('zplayer:webdav-media:register', {
       baseUrl: davForm.baseUrl.trim(),
       username: davForm.username.trim(),
@@ -200,7 +206,7 @@ async function browseDav(path: string) {
   davHint.value = ''
   try {
     // 每次浏览前重注册（确保主进程流服务活着且凭据最新）；legacy 不可用时 reg=undefined，跳过重注册继续浏览
-    const legacy = getDesktopPlatform().capabilities.legacyServices ? getDesktopPlatform().legacy : undefined
+    const legacy = desktopLegacy()
     const reg = await legacy?.invoke<any>('zplayer:webdav-media:register', {
       baseUrl: acc.url, username: acc.username, password: acc.password,
     })
@@ -256,7 +262,8 @@ onUnmounted(flushResume)
     <!-- ═══ 本地 tab ═══ -->
     <template v-if="tab === 'local'">
       <div class="local-actions">
-        <n-button type="primary" :loading="busy" @click="pick">{{ files.length ? '重新选择' : '选择视频文件或文件夹' }}</n-button>
+        <n-button type="primary" :loading="busy" @click="pick(false)">选择视频文件</n-button>
+        <n-button :loading="busy" @click="pick(true)">选择文件夹</n-button>
       </div>
       <div v-if="hint" class="local-hint">{{ hint }}</div>
       <div v-if="current" class="local-player">
@@ -347,7 +354,7 @@ onUnmounted(flushResume)
 .local-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
 .local-title { font-size: 22px; font-weight: 800; color: var(--text-primary); margin: 0; }
 .local-tabs { display: flex; gap: 8px; }
-.local-actions { margin-bottom: 16px; }
+.local-actions { display: flex; gap: 8px; margin-bottom: 16px; }
 .local-hint { margin-bottom: 14px; font-size: 13px; color: var(--danger); }
 .local-player { margin-bottom: 22px; }
 .local-video { width: 100%; max-height: 62vh; border-radius: var(--radius-md); background: #000; outline: none; }

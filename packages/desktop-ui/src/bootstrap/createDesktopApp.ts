@@ -32,6 +32,7 @@ import { setAppPlatform } from '@zplayer/app-core/platform/context'
 import { scheduleDataSync } from '@/utils/webdav'
 import { createPosterSnapshotBridge } from '@/utils/poster-snapshot'
 import { buildStreamProxyUrl } from '@/platform/media-bridge'
+import { matchHeaderPolicy } from '@/platform/host-policy.js'
 import { useCardTilt } from '@/composables/useCardTilt'
 import { openVideoCardShare } from '@/composables/useSharePoster'
 import EpisodeCacheButton from '@/components/detail/EpisodeCacheButton.vue'
@@ -91,7 +92,21 @@ export function mountDesktopApplication(platform: DesktopPlatform) {
   setQualityProbeTransport(req => platform.network.probeFetch(req))
 
   // 注入 AppPlatformConfig：app-core 共享视图的平台差异。
-// imageUrl 走 proxyResourceUrl（原样返回，受限域图片由组件内 IPC data-url 处理）；
+// imageUrl：Electron 走 proxyResourceUrl 原样返回（session.webRequest 已按 host 注入头）。
+// Tauri WebView 的 <img> 无法设 Referer，豆瓣图床验 Referer 缺失直接 418 → 复用媒体代取
+// 协议：仅对 host-policy 里有头策略的域名改写到 zplayerstream，由 Rust 注入 UA/Referer；
+// 其余图片仍直连（壁纸等需要「删 Referer」的域名不能误伤）。
+function resolveImageUrl(url: string): string {
+  const resolved = proxyResourceUrl(url)
+  if (!platform.capabilities.forceNetworkBridge || !resolved) return resolved
+  try {
+    const parsed = new URL(resolved)
+    return matchHeaderPolicy(resolved, parsed.hostname) ? buildStreamProxyUrl(resolved) : resolved
+  } catch {
+    return resolved
+  }
+}
+
 // syncAfterMutation 挂 WebDAV 同步（tv 端不注入，共享视图用 ?. 跳过）。
 setAppPlatform({
   settingsNavigation: platform.capabilities.settingsNavigation,
@@ -99,7 +114,7 @@ setAppPlatform({
   topBarNavigation: true,
   // 媒体资源桥（P3）：Tauri 等 forceNetworkBridge 壳把媒体清单/分片改写到流式代取协议
   mediaStreamUrl: platform.capabilities.forceNetworkBridge ? buildStreamProxyUrl : undefined,
-  imageUrl: proxyResourceUrl,
+  imageUrl: resolveImageUrl,
   syncAfterMutation: scheduleDataSync,
   // 频道测速（P4 统一缝）：两壳 network.speedTest 同语义（Electron=zplayer:channel-speed-test
   // IPC、Tauri=channel_speed_test Rust 命令），legacyServices 分支删除。
@@ -134,8 +149,10 @@ setAppPlatform({
   // 卡片悬浮分享入口（desktop 专属，TV 不注入 → 卡片按钮自然隐藏）：委托全局海报分享桥
   // openVideoCardShare（详情拉取 → parseEpisodeUrl 拆集 → openShare，见 useSharePoster.ts）；
   // opts.siteId 供收藏/历史条目按各自来源站解析
-  // 卡片悬浮分享入口（desktop 专属，TV/Tauri P2 不注入 → 卡片按钮自然隐藏；审核 I-P1-2）
-  cardShare: platform.capabilities.legacyServices ? (film, opts) => openVideoCardShare(film, opts) : undefined,
+  // 卡片悬浮分享入口（desktop 专属，TV 不注入 → 卡片按钮自然隐藏；两桌面壳各自接线）
+  cardShare: platform.capabilities.legacyServices || platform.capabilities.share
+    ? (film, opts) => openVideoCardShare(film, opts)
+    : undefined,
   // 直播播放器端差异（desktop 注入 proxyUrl 原样返回 + 原生控制条；TV 仅 proxyUrl 走 /__proxy/）
   // 观影室集成不在此处注入,走事件总线（useLiveSync 在 desktop 薄壳桥接,见 views/live/LivePlayer.vue）
   livePlayer: {
@@ -244,6 +261,19 @@ app.mount('#app')
 {
   const historyStore = useHistoryStore()
   ;(window).__zpContinueWatchProvider = () => JSON.stringify(historyStore.history.slice(0, 8))
+  // Tauri 扩展桥不能 executeJavaScript 现场拉（主进程无渲染层执行缝）：变更即推缓存，
+  // 插件 GET /api/continue-watch 直接读。Electron 仍走 provider 按需拉，不发本通道。
+  if (getDesktopPlatform().capabilities.extBridge) {
+    const pushContinueWatch = () => {
+      try {
+        getDesktopPlatform().legacy.invoke('zplayer:ext-bridge:continue-watch:set', JSON.parse(JSON.stringify(historyStore.history.slice(0, 8))))
+          .catch(() => {})
+      }
+      catch { /* 序列化失败不重试，下次变更再推 */ }
+    }
+    watch(() => historyStore.history, pushContinueWatch, { deep: true })
+    pushContinueWatch()
+  }
 }
 
 // 启动时检查桌面宠物开关：开启则显示 pet 窗口（窗口已以 show:false 创建，不闪现）

@@ -141,7 +141,7 @@ async function downloadWallpaper(wp: WallpaperItem) {
   if (downloadingUrl.value) return
   downloadingUrl.value = wp.url
   try {
-    if (!getDesktopPlatform().capabilities.legacyServices) throw new Error('当前环境不支持本地下载')
+    if (!getDesktopPlatform().capabilities.legacyServices && !getDesktopPlatform().capabilities.localFiles) throw new Error('当前环境不支持本地下载')
     const result = await getDesktopPlatform().legacy.invoke<{ canceled?: boolean }>('wallpaper-download', { url: wp.url, title: wp.title })
     if (result?.canceled) return
     message.success('壁纸已保存到本地')

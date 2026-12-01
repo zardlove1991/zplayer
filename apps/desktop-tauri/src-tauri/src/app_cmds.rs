@@ -2,8 +2,8 @@
 // 窗口控制刻意自写命令（P0 实证 core:default 下应用命令可直接 invoke），
 // 不猜 core:window 细分权限；maximize 变更经 Rust emit 事件推给渲染层。
 use serde::Serialize;
-use serde_json::Value;
-use std::path::PathBuf;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::Manager;
 
@@ -252,8 +252,8 @@ fn unseal(raw: &str) -> Option<Value> {
         #[cfg(not(windows))]
         {
             eprintln!("[tauri] encrypted credential envelope needs Windows DPAPI, ignored on this platform");
+            return None;
         }
-        None
     } else {
         (parsed.is_object() || parsed.is_array()).then_some(parsed)
     }
@@ -324,6 +324,111 @@ pub fn boot_done(app: tauri::AppHandle) -> Result<(), String> {
     // （语义对齐 Electron ipcMain.handle('boot:done')，幂等）
     crate::multiwindow_cmd::on_boot_done(&app);
     Ok(())
+}
+
+// ── 外挂字幕本地读取（对齐 Electron zplayer:subtitle:pick-and-read）──
+// 渲染层无 Node fs：选文件 + 读字节在 spawn_blocking 完成，base64 过桥；≤5MB 上限对齐主进程。
+#[tauri::command]
+pub async fn subtitle_pick_and_read() -> Value {
+    let picked = tauri::async_runtime::spawn_blocking(|| -> Result<Value, String> {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("字幕文件", &["srt", "rt", "vtt"])
+            .add_filter("所有文件", &["*"])
+            .pick_file()
+        else {
+            return Ok(json!({ "canceled": true }));
+        };
+        let name = path
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let meta = std::fs::metadata(&path).map_err(|e| format!("读取失败: {e}"))?;
+        if meta.len() > 5 * 1024 * 1024 {
+            return Ok(json!({ "canceled": false, "error": "字幕文件超过 5MB 上限" }));
+        }
+        let bytes = std::fs::read(&path).map_err(|e| format!("读取失败: {e}"))?;
+        use base64::Engine;
+        let base64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        Ok(json!({
+            "canceled": false,
+            "name": name,
+            "sizeBytes": meta.len(),
+            "base64": base64,
+        }))
+    })
+    .await;
+    match picked {
+        Ok(Ok(value)) => value,
+        Ok(Err(e)) => json!({ "canceled": false, "error": e }),
+        Err(e) => json!({ "canceled": false, "error": format!("读取失败: {e}") }),
+    }
+}
+
+// ── 壁纸保存到本地（对齐 Electron wallpaper-download）──
+// 原生保存对话框定路径，Rust reqwest 代取字节落盘（WebView <img> 无法写文件）。
+#[tauri::command]
+pub async fn wallpaper_download(app: tauri::AppHandle, url: String, title: Option<String>) -> Value {
+    if url.is_empty() {
+        return json!({ "error": "缺少图片 URL" });
+    }
+    let parsed = match crate::http_cmd::validate_http_url(&url) {
+        Ok(u) => u,
+        Err(e) => return json!({ "error": e }),
+    };
+    let ext = Path::new(parsed.path())
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("jpg")
+        .to_ascii_lowercase();
+    let safe_title: String = title
+        .unwrap_or_else(|| "wallpaper".into())
+        .chars()
+        .map(|c| if "\\/:*?\"<>|\r\n".contains(c) { '_' } else { c })
+        .collect();
+    let default_name = format!(
+        "{}-{}.{}",
+        safe_title.chars().take(80).collect::<String>(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0),
+        ext,
+    );
+    let default_dir = app.path().picture_dir().ok();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = rfd::FileDialog::new();
+        if let Some(dir) = default_dir {
+            dialog = dialog.set_directory(dir);
+        }
+        dialog
+            .set_file_name(&default_name)
+            .add_filter("图片", &["jpg", "jpeg", "png", "webp", "gif", "bmp", "avif"])
+            .save_file()
+    })
+    .await;
+    let Some(path) = picked.ok().flatten() else {
+        return json!({ "canceled": true });
+    };
+    let response = crate::http_cmd::HTTP_CLIENT
+        .get(&url)
+        .timeout(std::time::Duration::from_secs(60))
+        .send()
+        .await;
+    let response = match response {
+        Ok(r) => r,
+        Err(e) => return json!({ "error": format!("下载失败: {e}") }),
+    };
+    if !response.status().is_success() {
+        return json!({ "error": format!("下载失败 HTTP {}", response.status().as_u16()) });
+    }
+    let bytes = match response.bytes().await {
+        Ok(b) => b,
+        Err(e) => return json!({ "error": format!("下载失败: {e}") }),
+    };
+    match std::fs::write(&path, &bytes) {
+        Ok(_) => json!({ "canceled": false, "filePath": path.to_string_lossy() }),
+        Err(e) => json!({ "error": format!("保存失败: {e}") }),
+    }
 }
 
 #[cfg(test)]
