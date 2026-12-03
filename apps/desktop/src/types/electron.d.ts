@@ -18,6 +18,14 @@ declare global {
     // WebDAV 同步配置持久化（userData 文件，清缓存不丢）
     getWebDAVConfig: () => Promise<Record<string, any> | null>
     setWebDAVConfig: (config: Record<string, any>) => Promise<void>
+    // 网盘文件源（新功能具名桥，不走通用 invoke 白名单）：
+    // 账号存 userData/drive-accounts.json（safeStorage 加密）；播放流经主进程本地代理注入 Cookie。
+    listDriveAccounts: () => Promise<Array<{ id: string, provider: string, name: string, credential: string }>>
+    saveDriveAccount: (account: { id?: string, provider: string, name: string, credential: string }) =>
+      Promise<{ ok: boolean, account?: { id: string, provider: string, name: string, credential: string }, error?: string }>
+    removeDriveAccount: (id: string) => Promise<{ ok: boolean }>
+    registerDriveStream: (input: { accountId: string, url: string, headers: Record<string, string> }) =>
+      Promise<{ ok: true, mediaUrl: string } | { ok: false, error: string }>
     // 小说流式导出走通用 invoke('zplayer-novel:export-begin/write/patch/close')，
     // 封装在 src/utils/novel-export-stream.ts；主进程句柄管理见 electron/novel-export-stream.js
     // AI SSE 流式请求（主进程 Node fetch 转发）

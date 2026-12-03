@@ -47,6 +47,8 @@ export function createElectronPlatform(): DesktopPlatform {
     legacyServices: bridgePresent,
     // P5.1 多窗口域（pet/lyric/boot/托盘/Boss Key/深链）：Electron 原生具备
     multiWindow: bridgePresent,
+    // 网盘文件源：账号存储 + 媒体代理由 preload 具名桥提供
+    drive: bridgePresent,
   }
   const legacy: DesktopPlatform['legacy'] = {
     invoke: (channel, data) => api().invoke(channel, data),
@@ -141,6 +143,14 @@ export function createElectronPlatform(): DesktopPlatform {
       },
       saveText: (bookId, text) => api().invoke('zplayer-novel:local-save', { bookId, text }),
       deleteText: bookId => api().invoke('zplayer-novel:local-delete', { bookId }),
+    },
+    // 网盘桥：具名方法（账号 CRUD + 注册播放流），不走 legacy 通用 invoke。
+    // 未注入 preload 时方法不存在 → 调用方用 capabilities.drive / platform.drive 门控。
+    drive: {
+      listAccounts: () => api().listDriveAccounts(),
+      saveAccount: account => api().saveDriveAccount(account),
+      removeAccount: id => api().removeDriveAccount(id),
+      registerStream: input => api().registerDriveStream(input),
     },
     legacy,
     videoCache: createVideoCachePlatform(legacy, network, capabilities),

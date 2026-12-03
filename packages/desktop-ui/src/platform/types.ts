@@ -38,6 +38,9 @@ export interface DesktopCapabilities {
    *  Electron 恒 true（原生具备）；Tauri P5.1 起经 multiwindow_cmd.rs 接线后 true。
    *  消费门控一律 `legacyServices || multiWindow`（两壳统一路径）。 */
   multiWindow: boolean
+  /** 网盘文件源（账号存储 + 带凭据的媒体代理）：Electron 经 preload 具名桥开放；
+   *  Tauri 未接线（`drive` 缺省）。消费方用 `platform.drive` 是否存在做门控。 */
+  drive?: boolean
   /** 无 ACAO 注入的壳（Tauri）：http 层把全部请求分流到平台网络桥（Rust fetch 无 CORS）。
    *  Electron 缺省 false——靠 session.webRequest 注入 ACAO，渲染层 fetch 直连即可。 */
   forceNetworkBridge?: boolean
@@ -170,6 +173,28 @@ export interface DesktopCredentialBridge {
   set(key: DesktopCredentialKey, value: any): Promise<void>
 }
 
+/** 网盘账号（凭据由主进程 safeStorage 加密落盘；渲染层只拿到运行时需要的原值）。 */
+export interface DesktopDriveAccount {
+  id: string
+  provider: string
+  name: string
+  credential: string
+}
+
+export interface DesktopDriveStreamRequest {
+  accountId: string
+  /** provider.resolveStream 返回的完整播放头（含 Cookie）；只在内存，不落盘、不进媒体 URL */
+  url: string
+  headers: Record<string, string>
+}
+
+export interface DesktopDriveBridge {
+  listAccounts(): Promise<DesktopDriveAccount[]>
+  saveAccount(account: DesktopDriveAccount): Promise<{ ok: boolean, account?: DesktopDriveAccount, error?: string }>
+  removeAccount(id: string): Promise<{ ok: boolean }>
+  registerStream(input: DesktopDriveStreamRequest): Promise<{ ok: true, mediaUrl: string } | { ok: false, error: string }>
+}
+
 export interface DesktopPlatform {
   capabilities: Readonly<DesktopCapabilities>
   network: DesktopNetworkBridge
@@ -182,4 +207,6 @@ export interface DesktopPlatform {
   credentialStore: DesktopCredentialBridge
   videoCache: VideoCachePlatform
   legacy: DesktopLegacyBridge
+  /** 网盘文件源（Electron 已接线；Tauri 未实现 → 缺省） */
+  drive?: DesktopDriveBridge
 }

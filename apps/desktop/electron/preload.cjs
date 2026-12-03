@@ -79,6 +79,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getWebDAVConfig: () => ipcRenderer.invoke('zplayer:webdav-config:get'),
   setWebDAVConfig: (config) => ipcRenderer.invoke('zplayer:webdav-config:set', config),
 
+  // 网盘文件源（新功能具名桥）：账号 CRUD + 注册带凭据的播放流。
+  // 通道前缀 zplayer-drive: 故意不进 INVOKE_CHANNEL_PREFIXES —— 通用 invoke 不能触达，
+  // 只有下面四个具名方法可调，缩小攻击面。
+  listDriveAccounts: () => ipcRenderer.invoke('zplayer-drive:accounts:list'),
+  saveDriveAccount: (account) => ipcRenderer.invoke('zplayer-drive:accounts:save', account),
+  removeDriveAccount: (id) => ipcRenderer.invoke('zplayer-drive:accounts:remove', id),
+  registerDriveStream: (input) => ipcRenderer.invoke('zplayer-drive:stream:register', input),
+
   // 小说流式导出走通用 invoke('zplayer-novel:export-*')，句柄管理在 electron/novel-export-stream.js
 
   // AI SSE 流式请求（主进程 Node fetch 转发，chunk 事件增量回传渲染层）

@@ -14,6 +14,10 @@ beforeEach(() => {
     streamFetch: vi.fn(() => vi.fn()),
     onShareResolve: vi.fn(() => vi.fn()),
     onTvPairingEvent: vi.fn(() => vi.fn()),
+    listDriveAccounts: vi.fn(async () => []),
+    saveDriveAccount: vi.fn(async () => ({ ok: true })),
+    removeDriveAccount: vi.fn(async () => ({ ok: true })),
+    registerDriveStream: vi.fn(async () => ({ ok: false, error: 'stub' })),
   } })
 })
 
@@ -54,6 +58,30 @@ it('capabilities 按 preload 桥存在性探测（审核 R3：降级分支可达
   vi.stubGlobal('window', {})
   const browserPlatform = createElectronPlatform()
   expect(browserPlatform.capabilities.legacyServices).toBe(false)
+  expect(browserPlatform.capabilities.drive).toBe(false)
+})
+
+it('drive 桥：账号 CRUD 与注册流走具名桥，不经 legacy invoke', async () => {
+  const api = window.electronAPI as any
+  const account = { id: 'quark-1', provider: 'quark', name: '主账号', credential: 'c' }
+  api.listDriveAccounts = vi.fn(async () => [account])
+  api.saveDriveAccount = vi.fn(async () => ({ ok: true, account }))
+  api.removeDriveAccount = vi.fn(async () => ({ ok: true }))
+  api.registerDriveStream = vi.fn(async () => ({ ok: true, mediaUrl: 'http://127.0.0.1:29090/drive?x' }))
+
+  const platform = createElectronPlatform()
+  expect(platform.capabilities.drive).toBe(true)
+  expect(await platform.drive!.listAccounts()).toEqual([account])
+  await platform.drive!.saveAccount(account)
+  await platform.drive!.removeAccount('quark-1')
+  expect(await platform.drive!.registerStream({ accountId: 'quark-1', url: 'https://cdn/v.mp4', headers: { Cookie: 'c' } }))
+    .toEqual({ ok: true, mediaUrl: 'http://127.0.0.1:29090/drive?x' })
+  expect(api.listDriveAccounts).toHaveBeenCalledOnce()
+  expect(api.saveDriveAccount).toHaveBeenCalledWith(account)
+  expect(api.removeDriveAccount).toHaveBeenCalledWith('quark-1')
+  expect(api.registerDriveStream).toHaveBeenCalledWith({ accountId: 'quark-1', url: 'https://cdn/v.mp4', headers: { Cookie: 'c' } })
+  // 新功能不得走 legacy 通用 invoke
+  expect(invoke).not.toHaveBeenCalled()
 })
 
 it('toNetworkPlatformError：cancelled 不可重试、network 可重试', async () => {

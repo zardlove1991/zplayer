@@ -29,6 +29,8 @@ import { ensurePanService, restartPanService, stopPanService, getPanServiceInfo 
 import { ensureDrpyGateway, stopDrpyGateway, getDrpyGatewayStatus } from './drpy-gateway.js'
 import { allowLocalPaths, ensureLocalMediaService, stopLocalMediaService, VIDEO_EXTENSIONS } from './local-media-service.js'
 import { registerWebDAVAccount, removeWebDAVAccount, stopWebDAVMediaService } from './webdav-media-service.js'
+import { registerDriveStream, removeDriveAccount, stopDriveMediaService } from './drive-media-service.js'
+import { createDriveAccountStore } from './drive-account-store.js'
 import { prepareShare, stopShareServer, handleShareResolveReply, listActiveShares, revokeShareById } from './share-server.js'
 import { buildResourceHeaders } from './cache-downloader.js'
 import { registerCacheSchemePrivileges, registerCacheProtocol, registerCacheIpc } from './cache-protocol-service.js'
@@ -528,6 +530,55 @@ ipcMain.handle('zplayer:webdav-config:set', async (_event, config) => {
     console.error('[main] webdav config persist failed:', err)
   }
 })
+
+// ========== IPC：网盘文件源（账号存储 + 带凭据的媒体代理） ==========
+// 新功能走 preload 具名桥（listDriveAccounts 等），不进 legacy 通用 invoke 白名单。
+// 账号凭据用 safeStorage 加密落盘（同 2.4.4 的 webdav/github 先例），文件编码：
+//   enc:<base64> = safeStorage 加密；raw:<json> = 无 keyring 平台降级明文。
+const driveAccountStore = createDriveAccountStore({
+  file: path.join(app.getPath('userData'), 'drive-accounts.json'),
+  pack: list => safeStorage?.isEncryptionAvailable?.()
+    ? `enc:${safeStorage.encryptString(JSON.stringify(list)).toString('base64')}`
+    : `raw:${JSON.stringify(list)}`,
+  unpack: (text) => {
+    if (text.startsWith('enc:')) return JSON.parse(safeStorage.decryptString(Buffer.from(text.slice(4), 'base64')))
+    if (text.startsWith('raw:')) return JSON.parse(text.slice(4))
+    throw new Error('unknown drive account file format')
+  },
+})
+
+ipcMain.handle('zplayer-drive:accounts:list', async () => {
+  try {
+    return await driveAccountStore.list()
+  }
+  catch (err) {
+    console.error('[drive] list accounts failed:', err?.message)
+    return []
+  }
+})
+
+ipcMain.handle('zplayer-drive:accounts:save', async (_e, account) => {
+  try {
+    return { ok: true, account: await driveAccountStore.save(account) }
+  }
+  catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : '保存账号失败' }
+  }
+})
+
+ipcMain.handle('zplayer-drive:accounts:remove', async (_e, id) => {
+  try {
+    const key = String(id || '')
+    await driveAccountStore.remove(key)
+    removeDriveAccount(key) // 同步清代理头表：旧媒体 URL 立即 403
+    return { ok: true }
+  }
+  catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : '删除账号失败' }
+  }
+})
+
+ipcMain.handle('zplayer-drive:stream:register', (_e, input) => registerDriveStream(input))
 
 // ========== IPC：GitHub Gist 同步配置持久化 ==========
 // 与 WebDAV 配置同构：独立文件独立键，启动时恢复不经过 webdavConfig 的整体覆盖路径。
@@ -1817,6 +1868,7 @@ app.on('will-quit', () => {
   stopDrpyGateway() // drpy 本地网关（引擎沙箱会话池）随应用退出
   stopLocalMediaService() // 本地媒体流服务（白名单随服务关闭清空）
   stopWebDAVMediaService() // WebDAV 媒体流代理（账号表随服务关闭清空）
+  stopDriveMediaService() // 网盘媒体代理（账号头表与 token 随服务关闭失效）
   stopShareServer() // 海报墙局域网分享服务（集数 LRU 与 token 随服务关闭失效）
   stopExtBridgeService() // 浏览器插件源同步桥（localhost 只读服务）随应用退出
 })
