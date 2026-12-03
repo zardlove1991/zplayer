@@ -121,6 +121,20 @@ describe('LocalPlay WebDAV 账号表单', () => {
     expect((url.element as HTMLInputElement).value).toBe('https://dav.jianguoyun.com/dav/')
   })
 
+  it('密码默认遮蔽，点眼睛可切明文再切回', async () => {
+    const wrapper = mountPage()
+    await clickTab(wrapper, 'WebDAV 网盘')
+    await wrapper.find('button[title="添加账号"]').trigger('click')
+
+    expect(wrapper.find('input[type="password"]').exists()).toBe(true)
+
+    await wrapper.find('button[title="显示密码"]').trigger('click')
+    expect(wrapper.find('input[autocomplete="current-password"]').attributes('type')).toBe('text')
+
+    await wrapper.find('button[title="隐藏密码"]').trigger('click')
+    expect(wrapper.find('input[autocomplete="current-password"]').attributes('type')).toBe('password')
+  })
+
   it('未选服务商提交时提示，而不是拿空地址去连接', async () => {
     const wrapper = mountPage()
     await clickTab(wrapper, 'WebDAV 网盘')

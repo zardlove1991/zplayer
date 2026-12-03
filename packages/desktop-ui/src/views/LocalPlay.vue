@@ -9,6 +9,8 @@ import {
   AddOutline,
   ChevronBackOutline,
   CloudOutline,
+  EyeOffOutline,
+  EyeOutline,
   FilmOutline,
   FolderOpenOutline,
   FolderOutline,
@@ -185,6 +187,8 @@ watch(davAccounts, (list) => {
   } catch { /* 忽略 */ }
 }, { deep: true })
 const davForm = reactive({ name: '', baseUrl: '', username: '', password: '', remotePath: '/' })
+/** 密码默认遮蔽，眼睛按钮切换明文（只在表单内，不落盘、不进日志） */
+const davShowPassword = ref(false)
 
 // 常见 WebDAV 服务商：选中即带出地址，省掉手输。固定地址的服务商（坚果云）连地址都不用填；
 // 模板型（NAS / Alist / Nextcloud）主机各人不同，仍需补全，但给了占位示例。
@@ -623,10 +627,27 @@ onUnmounted(() => {
             <span>账号</span>
             <input v-model="davForm.username" class="lp-input" placeholder="账号或邮箱" autocomplete="username">
           </label>
-          <label class="lp-field">
+          <div class="lp-field">
             <span>密码 / 应用密码</span>
-            <input v-model="davForm.password" class="lp-input" type="password" placeholder="应用密码" autocomplete="current-password">
-          </label>
+            <span class="lp-password">
+              <input
+                v-model="davForm.password"
+                class="lp-input"
+                :type="davShowPassword ? 'text' : 'password'"
+                placeholder="应用密码"
+                autocomplete="current-password"
+              >
+              <button
+                type="button"
+                class="lp-eye"
+                :title="davShowPassword ? '隐藏密码' : '显示密码'"
+                :aria-label="davShowPassword ? '隐藏密码' : '显示密码'"
+                @click="davShowPassword = !davShowPassword"
+              >
+                <component :is="davShowPassword ? EyeOffOutline : EyeOutline" class="lp-eye-icon" />
+              </button>
+            </span>
+          </div>
           <div class="lp-form-actions">
             <button type="button" class="lp-btn lp-btn--ghost lp-btn--sm" @click="davFormOpen = false">取消</button>
             <button type="submit" class="lp-btn lp-btn--primary lp-btn--sm" :disabled="davAdding">
@@ -1170,6 +1191,26 @@ onUnmounted(() => {
 .lp-input:focus { border-color: var(--accent); }
 .lp-input::placeholder { color: var(--text-muted); }
 .lp-input[readonly] { color: var(--text-secondary); background: var(--bg-base); cursor: default; }
+.lp-password { position: relative; display: flex; }
+.lp-password .lp-input { flex: 1; padding-right: 32px; }
+.lp-eye {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+.lp-eye:hover { background: var(--bg-hover); color: var(--text-primary); }
+.lp-eye-icon { width: 14px; height: 14px; }
 .lp-field-hint { margin: 0; font-size: 10px; line-height: 1.5; color: var(--text-muted); }
 .lp-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
 
