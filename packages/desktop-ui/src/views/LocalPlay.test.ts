@@ -32,7 +32,8 @@ vi.mock('hls.js', () => {
 })
 
 // DriveTab 在模块顶层读平台，必须先注入 fake 平台再动态加载 LocalPlay
-setDesktopPlatform(createFakePlatform().platform)
+const fake = createFakePlatform()
+setDesktopPlatform(fake.platform)
 const { default: LocalPlay } = await import('./LocalPlay.vue')
 
 const DriveStub = defineComponent({ name: 'DriveTab', emits: ['play'], render: () => null })
@@ -59,6 +60,7 @@ function emitPlay(wrapper: ReturnType<typeof mountPage>, kind: 'file' | 'hls' = 
 describe('LocalPlay 网盘播放', () => {
   beforeEach(() => {
     instances.length = 0
+    localStorage.clear()
   })
 
   it('播 HLS 时挂 hls.js；切走销毁，切回重新 attach', async () => {
@@ -145,6 +147,55 @@ describe('LocalPlay WebDAV 账号表单', () => {
 
     expect(wrapper.text()).toContain('请选择服务商')
   })
+
+  it('凭据 401 时不保存账号，并给出认证失败提示', async () => {
+    fake.legacy.respond('zplayer:fetch', () => ({ statusCode: 401, data: '' }))
+    const wrapper = mountPage()
+    await fillDavForm(wrapper)
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('WebDAV 认证失败（401）')
+    expect(wrapper.text()).toContain('还没有 WebDAV 账号')
+    // 无效凭据不能进账号列表，否则左侧会显示一个假的「已连接」
+    expect(wrapper.find('.lp-account').exists()).toBe(false)
+  })
+
+  it('列目录成功后账号显示已连接', async () => {
+    fake.legacy.respond('zplayer:fetch', () => ({ statusCode: 207, data: PROPFIND_XML }))
+    fake.legacy.respond('zplayer:webdav-media:register', () => ({ ok: true, accId: 'acc1', port: 1234, token: 'tok' }))
+    const wrapper = mountPage()
+    await fillDavForm(wrapper)
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.find('.lp-account').exists()).toBe(true)
+    expect(wrapper.find('.lp-account').text()).toContain('坚果云')
+    expect(wrapper.find('.lp-account').text()).toContain('已连接')
+  })
 })
+
+const PROPFIND_XML = `<?xml version="1.0"?>
+<D:multistatus xmlns:D="DAV:">
+  <D:response>
+    <D:href>/dav/</D:href>
+    <D:propstat><D:prop><D:displayname>dav</D:displayname><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat>
+  </D:response>
+  <D:response>
+    <D:href>/dav/movie.mp4</D:href>
+    <D:propstat><D:prop><D:displayname>movie.mp4</D:displayname><D:resourcetype/><D:getcontentlength>10</D:getcontentlength></D:prop></D:propstat>
+  </D:response>
+</D:multistatus>`
+
+async function fillDavForm(wrapper: ReturnType<typeof mountPage>) {
+  await clickTab(wrapper, 'WebDAV 网盘')
+  await wrapper.find('button[title="添加账号"]').trigger('click')
+  wrapper.findComponent(NSelect).vm.$emit('update:value', 'jianguoyun')
+  await nextTick()
+  await wrapper.find('input[autocomplete="username"]').setValue('me@example.com')
+  await wrapper.find('input[autocomplete="current-password"]').setValue('app-pass')
+}
 
 afterAll(() => { resetDesktopPlatformForTest() })

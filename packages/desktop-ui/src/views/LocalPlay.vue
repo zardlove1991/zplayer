@@ -170,6 +170,10 @@ interface DavAccount extends WebDAVConfig {
   accId: string
   port: number
   token: string
+  /** 最近一次列目录是否成功（会话态，不持久化）——只有它才算「已连接」 */
+  connected?: boolean
+  /** 最近一次列目录被 401 拒绝：UI 要显示认证失败，不能假装连上了 */
+  authFailed?: boolean
 }
 const DAV_ACCOUNTS_KEY = '__webdav_media_accounts__'
 const davAccounts = ref<DavAccount[]>([])
@@ -194,7 +198,7 @@ const davShowPassword = ref(false)
 // 模板型（NAS / Alist / Nextcloud）主机各人不同，仍需补全，但给了占位示例。
 interface DavPreset { id: string, label: string, url: string, placeholder?: string, hint?: string }
 const DAV_PRESETS: DavPreset[] = [
-  { id: 'jianguoyun', label: '坚果云', url: 'https://dav.jianguoyun.com/dav/' },
+  { id: 'jianguoyun', label: '坚果云', url: 'https://dav.jianguoyun.com/dav/', hint: '坚果云要填网页端创建的应用密码，不能用登录密码' },
   { id: 'alist', label: 'Alist / OpenList', url: '', placeholder: 'http://192.168.1.10:5244/dav/', hint: 'Alist 可把百度网盘等第三方盘转成 WebDAV' },
   { id: 'synology', label: '群晖 NAS', url: '', placeholder: 'http://192.168.1.10:5005/dav/' },
   { id: 'zspace', label: '极空间 NAS', url: '', placeholder: 'http://192.168.1.10:5005' },
@@ -244,9 +248,24 @@ async function addDavAccount() {
   davHint.value = ''
   try {
     const legacy = desktopLegacy()
-    const res = await legacy?.invoke<any>('zplayer:webdav-media:register', {
+    if (!legacy) {
+      davHint.value = 'WebDAV 媒体需要桌面服务，此版本暂未开放'
+      return
+    }
+    const username = davForm.username.trim()
+    // 先 PROPFIND 根目录验证凭据：401 就到此为止，绝不把无效账号存进列表
+    let entries: WebDAVDirEntry[]
+    try {
+      entries = await listWebDAVDir({ url: baseUrl, username, password: davForm.password, remotePath: '/' })
+    }
+    catch (err) {
+      davHint.value = err instanceof Error ? err.message : '目录读取失败'
+      return
+    }
+    // 验证通过后再注册流代理（播放时 <video> 带不了 Authorization）
+    const res = await legacy.invoke<any>('zplayer:webdav-media:register', {
       baseUrl,
-      username: davForm.username.trim(),
+      username,
       password: davForm.password,
     })
     if (!res?.ok) {
@@ -263,20 +282,32 @@ async function addDavAccount() {
       token: res.token,
       name: davForm.name.trim() || (davPresetId.value !== 'custom' ? davPreset.value?.label : '') || baseUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, ''),
       url: baseUrl,
-      username: davForm.username.trim(),
+      username,
       password: davForm.password,
       remotePath: davForm.remotePath.trim() || '/',
+      connected: true,
+      authFailed: false,
     }
     davAccounts.value = [acc, ...davAccounts.value.filter(a => a.accId !== acc.accId)]
     davActiveId.value = acc.accId
+    davEntries.value = entries
+    davPath.value = '/'
     davForm.name = ''
     davForm.password = ''
+    davShowPassword.value = false
     davFormOpen.value = false
-    await browseDav('/')
   }
   finally {
     davAdding.value = false
   }
+}
+
+/** 拼 remotePath + 当前目录：去掉两端多余斜杠，根目录归一为 '/'（避免拼出 base// 这类畸形路径） */
+function joinDavRemote(remoteRoot: string, path: string): string {
+  const segs = [remoteRoot || '', path || '']
+    .map(p => p.replace(/^\/+|\/+$/g, ''))
+    .filter(Boolean)
+  return segs.length ? `/${segs.join('/')}` : '/'
 }
 
 async function browseDav(path: string) {
@@ -298,12 +329,18 @@ async function browseDav(path: string) {
       if (reg.token) acc.token = reg.token
     }
     davPath.value = path
-    const config: WebDAVConfig = { url: acc.url, username: acc.username, password: acc.password, remotePath: (acc.remotePath ?? '/') + path.replace(/^\/+/, '/') }
+    const config: WebDAVConfig = { url: acc.url, username: acc.username, password: acc.password, remotePath: joinDavRemote(acc.remotePath ?? '/', path) }
     davEntries.value = await listWebDAVDir(config)
+    acc.connected = true
+    acc.authFailed = false
   }
   catch (err) {
-    davHint.value = err instanceof Error ? err.message : '目录读取失败'
+    const msg = err instanceof Error ? err.message : '目录读取失败'
+    davHint.value = msg
     davEntries.value = []
+    // 连接状态只认「列目录成功」；401 单独标记，左侧不能显示已连接
+    acc.connected = false
+    acc.authFailed = /401/.test(msg)
   }
   finally {
     davLoading.value = false
@@ -588,9 +625,9 @@ onUnmounted(() => {
             <span class="lp-account-info">
               <span class="lp-account-top">
                 <span class="lp-account-name">{{ a.name || a.url }}</span>
-                <span class="lp-status">
-                  <span class="lp-dot" :class="a.port ? 'on' : 'off'" />
-                  {{ a.port ? '已连接' : '待连接' }}
+                <span class="lp-status" :class="{ 'lp-status-fail': a.authFailed }">
+                  <span class="lp-dot" :class="a.connected ? 'on' : a.authFailed ? 'fail' : 'off'" />
+                  {{ a.connected ? '已连接' : a.authFailed ? '认证失败' : '待连接' }}
                 </span>
               </span>
               <span class="lp-account-host">{{ a.url.replace(/^https?:\/\//i, '').replace(/\/+$/, '') }}</span>
@@ -1162,6 +1199,8 @@ onUnmounted(() => {
 .lp-dot { width: 5px; height: 5px; border-radius: 999px; }
 .lp-dot.on { background: var(--success); }
 .lp-dot.off { background: var(--text-muted); }
+.lp-dot.fail { background: var(--danger); }
+.lp-status-fail { color: var(--danger); }
 .lp-status-ok { color: var(--success) !important; }
 
 .lp-form {
