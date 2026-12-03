@@ -184,6 +184,24 @@ watch(davAccounts, (list) => {
   } catch { /* 忽略 */ }
 }, { deep: true })
 const davForm = reactive({ name: '', baseUrl: '', username: '', password: '', remotePath: '/' })
+
+// 常见 WebDAV 服务商：选中即带出地址，省掉手输。固定地址的服务商（坚果云）连地址都不用填；
+// 模板型（NAS / Alist / Nextcloud）主机各人不同，仍需补全，但给了占位示例。
+interface DavPreset { id: string, label: string, url: string, placeholder?: string, hint?: string }
+const DAV_PRESETS: DavPreset[] = [
+  { id: 'jianguoyun', label: '坚果云', url: 'https://dav.jianguoyun.com/dav/' },
+  { id: 'alist', label: 'Alist / OpenList', url: '', placeholder: 'http://192.168.1.10:5244/dav/', hint: 'Alist 可把百度网盘等第三方盘转成 WebDAV' },
+  { id: 'synology', label: '群晖 NAS', url: '', placeholder: 'http://192.168.1.10:5005/dav/' },
+  { id: 'nextcloud', label: 'Nextcloud', url: '', placeholder: 'https://cloud.example.com/remote.php/dav/files/你的用户名/' },
+  { id: 'custom', label: '自定义地址', url: '', placeholder: 'https://…' },
+]
+const davPresetId = ref('')
+const davPreset = computed(() => DAV_PRESETS.find(p => p.id === davPresetId.value) ?? null)
+/** 服务商自带完整地址时锁定输入框，选模板型时仍允许补全主机 */
+const davUrlLocked = computed(() => !!davPreset.value?.url)
+watch(davPresetId, () => {
+  davForm.baseUrl = davPreset.value?.url ?? ''
+})
 const davAdding = ref(false)
 const davFormOpen = ref(false)
 const davHint = ref('')
@@ -201,8 +219,18 @@ const davHost = computed(() => {
 })
 
 async function addDavAccount() {
-  if (!davForm.baseUrl.trim() || !davForm.username.trim() || davAdding.value) {
-    davHint.value = '请填写服务器地址和账号'
+  if (davAdding.value) return
+  const baseUrl = davForm.baseUrl.trim()
+  if (!davPresetId.value) {
+    davHint.value = '请选择服务商'
+    return
+  }
+  if (!/^https?:\/\//i.test(baseUrl)) {
+    davHint.value = '服务器地址需以 http:// 或 https:// 开头'
+    return
+  }
+  if (!davForm.username.trim()) {
+    davHint.value = '请填写账号'
     return
   }
   davAdding.value = true
@@ -210,7 +238,7 @@ async function addDavAccount() {
   try {
     const legacy = desktopLegacy()
     const res = await legacy?.invoke<any>('zplayer:webdav-media:register', {
-      baseUrl: davForm.baseUrl.trim(),
+      baseUrl,
       username: davForm.username.trim(),
       password: davForm.password,
     })
@@ -226,8 +254,8 @@ async function addDavAccount() {
       accId: res.accId,
       port: res.port,
       token: res.token,
-      name: davForm.name.trim() || davForm.baseUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, ''),
-      url: davForm.baseUrl.trim(),
+      name: davForm.name.trim() || (davPresetId.value !== 'custom' ? davPreset.value?.label : '') || baseUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, ''),
+      url: baseUrl,
       username: davForm.username.trim(),
       password: davForm.password,
       remotePath: davForm.remotePath.trim() || '/',
@@ -570,9 +598,22 @@ onUnmounted(() => {
             <input v-model="davForm.name" class="lp-input" placeholder="可选，如 坚果云">
           </label>
           <label class="lp-field">
-            <span>服务器地址</span>
-            <input v-model="davForm.baseUrl" class="lp-input" placeholder="https://dav.jianguoyun.com/dav/">
+            <span>服务商</span>
+            <select v-model="davPresetId" class="lp-input lp-select">
+              <option value="" disabled>选择服务商</option>
+              <option v-for="p in DAV_PRESETS" :key="p.id" :value="p.id">{{ p.label }}</option>
+            </select>
           </label>
+          <label class="lp-field">
+            <span>服务器地址</span>
+            <input
+              v-model="davForm.baseUrl"
+              class="lp-input"
+              :readonly="davUrlLocked"
+              :placeholder="davPreset?.placeholder || '先选择服务商，或选「自定义地址」'"
+            >
+          </label>
+          <p v-if="davPreset?.hint" class="lp-field-hint">{{ davPreset.hint }}</p>
           <label class="lp-field">
             <span>账号</span>
             <input v-model="davForm.username" class="lp-input" placeholder="账号或邮箱" autocomplete="username">
@@ -1123,6 +1164,10 @@ onUnmounted(() => {
 }
 .lp-input:focus { border-color: var(--accent); }
 .lp-input::placeholder { color: var(--text-muted); }
+.lp-input[readonly] { color: var(--text-secondary); background: var(--bg-base); cursor: default; }
+.lp-select { cursor: pointer; }
+.lp-select option { background: var(--bg-elevated); color: var(--text-primary); }
+.lp-field-hint { margin: 0; font-size: 10px; line-height: 1.5; color: var(--text-muted); }
 .lp-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
 
 .lp-hint-card {

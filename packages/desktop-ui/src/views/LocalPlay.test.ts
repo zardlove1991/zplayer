@@ -106,4 +106,29 @@ describe('LocalPlay 网盘播放', () => {
   })
 })
 
+describe('LocalPlay WebDAV 账号表单', () => {
+  it('选服务商即带出地址，坚果云地址锁定不可编辑', async () => {
+    const wrapper = mountPage()
+    await clickTab(wrapper, 'WebDAV 网盘')
+    await wrapper.find('button[title="添加账号"]').trigger('click')
+
+    await wrapper.find('select').setValue('jianguoyun')
+
+    const url = wrapper.find('input[readonly]')
+    expect(url.exists()).toBe(true)
+    expect((url.element as HTMLInputElement).value).toBe('https://dav.jianguoyun.com/dav/')
+  })
+
+  it('未选服务商提交时提示，而不是拿空地址去连接', async () => {
+    const wrapper = mountPage()
+    await clickTab(wrapper, 'WebDAV 网盘')
+    await wrapper.find('button[title="添加账号"]').trigger('click')
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('请选择服务商')
+  })
+})
+
 afterAll(() => { resetDesktopPlatformForTest() })
