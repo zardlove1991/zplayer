@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // 本地播放（双 tab）：本地文件/文件夹（主进程 Range 流服务）+ WebDAV 媒体库
 // （PROPFIND 浏览 + 主进程认证代理流——<video> 无法带 Authorization 头）。
-import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
 import { NButton, NEmpty, NInput, NTag } from 'naive-ui'
 import type { WebDAVConfig } from '@zplayer/shared/core'
 import { listWebDAVDir, WEBDAV_VIDEO_EXTENSIONS, type WebDAVDirEntry } from '@/utils/webdav'
 import { getDesktopPlatform } from '@/platform/current'
+import DriveTab from './drive/DriveTab.vue'
 
 interface LocalFile {
   name: string
@@ -13,7 +14,10 @@ interface LocalFile {
   size: number
 }
 
-const tab = ref<'local' | 'webdav'>('local')
+const tab = ref<'local' | 'webdav' | 'drive'>('local')
+
+/** 播放源：HLS 由 hls.js 接管（src 必须留空，否则浏览器先按原生 m3u8 试一遍） */
+interface PlayTarget { label: string, url: string, kind?: 'file' | 'hls' }
 
 // ─── 播放进度持久化（C15 补测项：自放 <video> 此前无进度记忆，第三条「播 URL」路径）───
 // localStorage 单键多条目（LRU 50）；resumeKey 用稳定标识（本地=文件路径，WebDAV=账号+远端路径），
@@ -69,7 +73,8 @@ function onVideoLoadedMetadata() {
 // ─── 本地 tab ───
 const files = ref<LocalFile[]>([])
 const folder = ref('')
-const current = ref<{ label: string, url: string } | null>(null)
+const current = ref<PlayTarget | null>(null)
+const videoSrc = computed(() => (current.value?.kind === 'hls' ? undefined : current.value?.url))
 const busy = ref(false)
 const hint = ref('')
 const lastPort = ref(0)
@@ -246,7 +251,49 @@ function playDav(entry: WebDAVDirEntry) {
   current.value = { label: `${acc.name || acc.url} · ${entry.name}`, url: `http://127.0.0.1:${acc.port}/dav?token=${acc.token}&acc=${acc.accId}&path=${encodeURIComponent(full)}` }
 }
 
-onUnmounted(flushResume)
+// ─── 网盘 tab（HLS 由 hls.js 接管）───
+let hls: any = null
+
+function destroyHls() {
+  hls?.destroy()
+  hls = null
+}
+
+async function attachHls(url: string) {
+  const video = videoEl.value
+  if (!video) return
+  try {
+    const { default: Hls } = await import('hls.js')
+    if (!Hls.isSupported()) {
+      hint.value = '当前环境不支持 HLS 播放'
+      return
+    }
+    hls = new Hls()
+    hls.loadSource(url)
+    hls.attachMedia(video)
+  }
+  catch (err) {
+    hint.value = err instanceof Error ? err.message : 'HLS 初始化失败'
+  }
+}
+
+watch(() => current.value?.url, async (url) => {
+  destroyHls()
+  if (!url || current.value?.kind !== 'hls') return
+  await nextTick()
+  await attachHls(url)
+})
+
+function onDrivePlay(payload: { label: string, url: string, resumeKey: string, kind: 'file' | 'hls' }) {
+  flushResume()
+  resumeKey = payload.resumeKey
+  current.value = { label: payload.label, url: payload.url, kind: payload.kind }
+}
+
+onUnmounted(() => {
+  flushResume()
+  destroyHls()
+})
 </script>
 
 <template>
@@ -256,6 +303,7 @@ onUnmounted(flushResume)
       <div class="local-tabs">
         <n-button :type="tab === 'local' ? 'primary' : 'default'" size="small" @click="tab = 'local'">本地文件</n-button>
         <n-button :type="tab === 'webdav' ? 'primary' : 'default'" size="small" @click="tab = 'webdav'">WebDAV 网盘</n-button>
+        <n-button :type="tab === 'drive' ? 'primary' : 'default'" size="small" @click="tab = 'drive'">网盘文件</n-button>
       </div>
     </header>
 
@@ -267,7 +315,7 @@ onUnmounted(flushResume)
       </div>
       <div v-if="hint" class="local-hint">{{ hint }}</div>
       <div v-if="current" class="local-player">
-        <video ref="videoEl" :src="current.url" controls autoplay class="local-video" @timeupdate="onVideoTimeUpdate" @loadedmetadata="onVideoLoadedMetadata" />
+        <video ref="videoEl" :src="videoSrc" controls autoplay class="local-video" @timeupdate="onVideoTimeUpdate" @loadedmetadata="onVideoLoadedMetadata" />
         <div class="local-now">{{ current.label }}</div>
       </div>
       <section v-if="files.length > 1" class="local-list-section">
@@ -287,7 +335,7 @@ onUnmounted(flushResume)
     </template>
 
     <!-- ═══ WebDAV tab ═══ -->
-    <template v-else>
+    <template v-else-if="tab === 'webdav'">
       <section class="setting-section">
         <h3 class="local-list-title">添加 WebDAV 账号</h3>
         <div class="dav-form">
@@ -338,13 +386,22 @@ onUnmounted(flushResume)
             <n-empty v-if="!davEntries.length && !davLoading" description="空目录" size="small" class="local-empty" />
           </div>
           <div v-if="current" class="local-player">
-            <video ref="videoEl" :src="current.url" controls autoplay class="local-video" @timeupdate="onVideoTimeUpdate" @loadedmetadata="onVideoLoadedMetadata" />
+            <video ref="videoEl" :src="videoSrc" controls autoplay class="local-video" @timeupdate="onVideoTimeUpdate" @loadedmetadata="onVideoLoadedMetadata" />
             <div class="local-now">{{ current.label }}</div>
           </div>
           <div class="set-hint">仅直接播放浏览器可解码的格式（mp4/webm 等）；mkv 能否播放取决于编码。需转码的文件后续版本支持。</div>
         </template>
       </section>
       <n-empty v-if="!davAccounts.length" description="添加一个 WebDAV 账号开始浏览" class="local-empty" />
+    </template>
+
+    <!-- ═══ 网盘文件 tab ═══ -->
+    <template v-else>
+      <section v-if="current" class="local-player">
+        <video ref="videoEl" :src="videoSrc" controls autoplay class="local-video" @timeupdate="onVideoTimeUpdate" @loadedmetadata="onVideoLoadedMetadata" />
+        <div class="local-now">{{ current.label }}</div>
+      </section>
+      <DriveTab @play="onDrivePlay" />
     </template>
   </div>
 </template>
