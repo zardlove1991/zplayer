@@ -18,13 +18,13 @@ function listen(port = 0, host = '127.0.0.1') {
 }
 
 describe('端口窗口账本', () => {
-  it('各段不重叠、都在 28888-29089 内、每段宽度 ≤ 40', () => {
+  it('各段不重叠、都在 28888-29109 内、每段宽度 ≤ 40', () => {
     const ranges = Object.entries(LOCAL_SERVICE_PORTS)
     expect(ranges.length).toBeGreaterThanOrEqual(6)
     const sorted = ranges.map(([name, w]) => ({ name, ...w })).sort((a, b) => a.start - b.start)
     for (const w of sorted) {
       expect(w.start).toBeGreaterThanOrEqual(28888)
-      expect(w.end).toBeLessThanOrEqual(29089)
+      expect(w.end).toBeLessThanOrEqual(29109)
       expect(w.end - w.start + 1).toBeLessThanOrEqual(40)
       expect(w.end).toBeGreaterThanOrEqual(w.start)
     }

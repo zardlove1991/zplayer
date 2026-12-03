@@ -18,6 +18,7 @@ export const LOCAL_SERVICE_PORTS = Object.freeze({
   webdav: { start: 29030, end: 29049 }, // WebDAV 流代理（in-process）
   share: { start: 29050, end: 29069 }, // 局域网扫码分享（in-process，绑 0.0.0.0）
   extBridge: { start: 29070, end: 29089 }, // 浏览器插件源桥（在途，未采用本套件）
+  driveMedia: { start: 29090, end: 29109 }, // 网盘媒体代理（cookie 注入 + m3u8 重写，in-process）
 })
 
 /** 探测端口是否可绑定（空闲）。pan-service 的 pickPort 预检 / 收养探测用。 */
