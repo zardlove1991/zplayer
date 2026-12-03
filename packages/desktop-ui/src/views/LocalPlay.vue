@@ -210,11 +210,15 @@ const davPresetOptions = DAV_PRESETS.map(p => ({ label: p.label, value: p.id }))
 const davPreset = computed(() => DAV_PRESETS.find(p => p.id === davPresetId.value) ?? null)
 /** 服务商自带完整地址时锁定输入框，选模板型时仍允许补全主机 */
 const davUrlLocked = computed(() => !!davPreset.value?.url)
-watch(davPresetId, () => {
-  davForm.baseUrl = davPreset.value?.url ?? ''
-})
+/** 手动处理选择（不用 watch）：编辑回填时不应被自动清空地址 */
+function onDavPresetChange(id: string) {
+  davPresetId.value = id
+  davForm.baseUrl = DAV_PRESETS.find(p => p.id === id)?.url ?? ''
+}
 const davAdding = ref(false)
 const davFormOpen = ref(false)
+/** 非空 = 正在编辑该 accId 的账号（表单复用，保存时覆盖而不是新增） */
+const editingId = ref('')
 const davHint = ref('')
 const davActiveId = ref('')
 const davEntries = ref<WebDAVDirEntry[]>([])
@@ -229,7 +233,57 @@ const davHost = computed(() => {
   try { return new URL(davActive.value?.url || '').host } catch { return davActive.value?.url || '' }
 })
 
-async function addDavAccount() {
+function resetDavForm() {
+  davForm.name = ''
+  davForm.baseUrl = ''
+  davForm.username = ''
+  davForm.password = ''
+  davForm.remotePath = '/'
+  davPresetId.value = null
+  davShowPassword.value = false
+  davHint.value = ''
+}
+
+/** 顶部 + 按钮：打开空白表单（再点一次收起） */
+function openDavForm() {
+  if (davFormOpen.value) {
+    closeDavForm()
+    return
+  }
+  editingId.value = ''
+  resetDavForm()
+  davFormOpen.value = true
+}
+
+function closeDavForm() {
+  davFormOpen.value = false
+  editingId.value = ''
+  // 密码不留在表单里；其他字段也一并清掉，避免下次添加看到上一个账号的残值
+  resetDavForm()
+}
+
+/** 详情头「编辑」入口（computed 在模板里传参会有 null 收窄问题） */
+function editActiveDav() {
+  const acc = davActive.value
+  if (acc) startEditDav(acc)
+}
+
+/** 详情头「编辑」：回填当前账号，保存时覆盖 */
+function startEditDav(acc: DavAccount) {
+  editingId.value = acc.accId
+  davForm.name = acc.name
+  davForm.baseUrl = acc.url
+  davForm.username = acc.username
+  davForm.password = acc.password
+  davForm.remotePath = acc.remotePath || '/'
+  const matched = DAV_PRESETS.find(p => !!p.url && p.url.replace(/\/+$/, '') === acc.url.replace(/\/+$/, ''))
+  davPresetId.value = matched ? matched.id : 'custom'
+  davShowPassword.value = false
+  davHint.value = ''
+  davFormOpen.value = true
+}
+
+async function submitDavAccount() {
   if (davAdding.value) return
   const baseUrl = davForm.baseUrl.trim()
   if (!davPresetId.value) {
@@ -276,6 +330,7 @@ async function addDavAccount() {
       davHint.value = '桌面流服务未返回账号 id，请重启应用后重试'
       return
     }
+    const previousId = editingId.value
     const acc: DavAccount = {
       accId: res.accId,
       port: res.port,
@@ -288,14 +343,15 @@ async function addDavAccount() {
       connected: true,
       authFailed: false,
     }
-    davAccounts.value = [acc, ...davAccounts.value.filter(a => a.accId !== acc.accId)]
+    // 地址/账号变了 accId 会跟着变：旧代理账号要注销，列表里的旧条目也要移除
+    if (previousId && previousId !== acc.accId) {
+      await legacy.invoke('zplayer:webdav-media:remove', previousId).catch(() => {})
+    }
+    davAccounts.value = [acc, ...davAccounts.value.filter(a => a.accId !== acc.accId && a.accId !== previousId)]
     davActiveId.value = acc.accId
     davEntries.value = entries
     davPath.value = '/'
-    davForm.name = ''
-    davForm.password = ''
-    davShowPassword.value = false
-    davFormOpen.value = false
+    closeDavForm()
   }
   finally {
     davAdding.value = false
@@ -608,7 +664,7 @@ onUnmounted(() => {
             网盘账号
             <span v-if="davAccounts.length" class="lp-count">{{ davAccounts.length }}</span>
           </div>
-          <button class="lp-icon-btn" title="添加账号" @click="davFormOpen = !davFormOpen">
+          <button class="lp-icon-btn" title="添加账号" @click="openDavForm">
             <component :is="AddOutline" class="lp-icon" />
           </button>
         </div>
@@ -636,7 +692,8 @@ onUnmounted(() => {
           <div v-if="!davAccounts.length" class="lp-empty-list">还没有 WebDAV 账号</div>
         </div>
 
-        <form v-if="davFormOpen" class="lp-form" @submit.prevent="addDavAccount">
+        <form v-if="davFormOpen" class="lp-form" @submit.prevent="submitDavAccount">
+          <div class="lp-form-title">{{ editingId ? '编辑账号' : '添加账号' }}</div>
           <label class="lp-field">
             <span>显示名称</span>
             <input v-model="davForm.name" class="lp-input" placeholder="可选，如 坚果云">
@@ -648,6 +705,7 @@ onUnmounted(() => {
               :options="davPresetOptions"
               placeholder="选择服务商"
               size="small"
+              @update:value="onDavPresetChange"
             />
           </div>
           <label class="lp-field">
@@ -686,9 +744,9 @@ onUnmounted(() => {
             </span>
           </div>
           <div class="lp-form-actions">
-            <button type="button" class="lp-btn lp-btn--ghost lp-btn--sm" @click="davFormOpen = false">取消</button>
+            <button type="button" class="lp-btn lp-btn--ghost lp-btn--sm" @click="closeDavForm">取消</button>
             <button type="submit" class="lp-btn lp-btn--primary lp-btn--sm" :disabled="davAdding">
-              {{ davAdding ? '连接中…' : '连接' }}
+              {{ davAdding ? (editingId ? '保存中…' : '连接中…') : (editingId ? '保存修改' : '连接') }}
             </button>
           </div>
         </form>
@@ -713,6 +771,7 @@ onUnmounted(() => {
             <span class="lp-dav-endpoint" :title="davActive.url">{{ davActive.url }}</span>
           </div>
           <div class="lp-dav-head-actions">
+            <button class="lp-btn lp-btn--ghost lp-btn--sm" @click="editActiveDav">编辑</button>
             <button class="lp-btn lp-btn--ghost lp-btn--sm" :disabled="davLoading" @click="browseDav(davPath)">
               <component :is="RefreshOutline" class="lp-btn-icon" />
               重新连接
@@ -799,7 +858,9 @@ onUnmounted(() => {
           <div class="lp-info-row"><dt>远程目录</dt><dd>{{ davActive?.remotePath || '/' }}</dd></div>
           <div class="lp-info-row">
             <dt>状态</dt>
-            <dd :class="davActive?.port ? 'lp-status-ok' : ''">{{ davActive ? (davActive.port ? '已连接' : '待连接') : '未选择' }}</dd>
+            <dd :class="davActive?.connected ? 'lp-status-ok' : davActive?.authFailed ? 'lp-status-fail' : ''">
+              {{ davActive ? (davActive.connected ? '已连接' : davActive.authFailed ? '认证失败' : '待连接') : '未选择' }}
+            </dd>
           </div>
         </dl>
         <div class="lp-info-divider" />
@@ -1214,6 +1275,7 @@ onUnmounted(() => {
   background: var(--bg-base);
   flex-shrink: 0;
 }
+.lp-form-title { margin-bottom: 2px; font-size: 11.5px; font-weight: 600; color: var(--text-secondary); }
 .lp-field { display: flex; flex-direction: column; gap: 4px; }
 .lp-field span { font-size: 10.5px; color: var(--text-muted); }
 .lp-input {

@@ -110,6 +110,11 @@ describe('LocalPlay 网盘播放', () => {
 })
 
 describe('LocalPlay WebDAV 账号表单', () => {
+  beforeEach(() => {
+    // 上一个用例保存的账号会叠加 tab 计数（WebDAV 网盘 1），干扰按文本找 tab
+    localStorage.clear()
+  })
+
   it('选服务商即带出地址，坚果云地址锁定不可编辑', async () => {
     const wrapper = mountPage()
     await clickTab(wrapper, 'WebDAV 网盘')
@@ -174,6 +179,32 @@ describe('LocalPlay WebDAV 账号表单', () => {
     expect(wrapper.find('.lp-account').exists()).toBe(true)
     expect(wrapper.find('.lp-account').text()).toContain('坚果云')
     expect(wrapper.find('.lp-account').text()).toContain('已连接')
+  })
+
+  it('编辑账号回填表单，保存后覆盖原账号而不是新增', async () => {
+    fake.legacy.respond('zplayer:fetch', () => ({ statusCode: 207, data: PROPFIND_XML }))
+    fake.legacy.respond('zplayer:webdav-media:register', () => ({ ok: true, accId: 'acc1', port: 1234, token: 'tok' }))
+    const wrapper = mountPage()
+    await fillDavForm(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    await wrapper.findAll('button').find(b => b.text() === '编辑')!.trigger('click')
+    await nextTick()
+
+    expect((wrapper.find('input[placeholder="可选，如 坚果云"]').element as HTMLInputElement).value).toBe('坚果云')
+    expect((wrapper.find('input[readonly]').element as HTMLInputElement).value).toBe('https://dav.jianguoyun.com/dav/')
+    expect((wrapper.find('input[autocomplete="username"]').element as HTMLInputElement).value).toBe('me@example.com')
+    expect(wrapper.text()).toContain('编辑账号')
+
+    // 换账号后 accId 会变：旧代理账号注销、列表仍只有一条
+    fake.legacy.respond('zplayer:webdav-media:register', () => ({ ok: true, accId: 'acc2', port: 1234, token: 'tok' }))
+    await wrapper.find('input[autocomplete="username"]').setValue('other@example.com')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.findAll('.lp-account')).toHaveLength(1)
+    expect(fake.legacy.invokeLog).toContainEqual({ channel: 'zplayer:webdav-media:remove', data: 'acc1' })
   })
 })
 
