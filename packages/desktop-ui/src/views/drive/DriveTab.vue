@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // 网盘文件 tab：账号（safeStorage 加密存储）+ 目录浏览 + 搜索 + 播放直链注册。
 // 播放交给父组件 LocalPlay 的 <video>（HLS 由父组件挂 hls.js），这里只产出代理地址。
+// 视觉与 LocalPlay 本地/WebDAV 两栏同一套 token（深色面板 + accent 高亮）。
 import { computed, onMounted, reactive, ref } from 'vue'
-import { NButton, NEmpty, NInput } from 'naive-ui'
+import { FolderOutline, SearchOutline, VideocamOutline } from '@vicons/ionicons5'
 import { getDriveProvider } from '@zplayer/shared/drive'
 import type { DriveAccount, DriveEntry, DriveProviderId } from '@zplayer/shared/drive'
 import { getDesktopPlatform } from '@/platform/current'
@@ -182,71 +183,252 @@ onMounted(async () => {
 
 <template>
   <div class="drive-tab">
-    <div v-if="!bridge" class="set-hint">网盘播放需要桌面流服务，此版本暂未开放</div>
+    <div v-if="!bridge" class="dt-empty">网盘播放需要桌面流服务，此版本暂未开放</div>
     <template v-else>
-      <section class="setting-section">
-        <h3 class="local-list-title">添加网盘账号</h3>
-        <div class="dav-form">
-          <n-input v-model:value="form.name" placeholder="名称（可选，如 夸克主号）" size="small" />
-          <n-input
-            v-model:value="form.credential"
-            type="textarea"
-            :rows="3"
-            placeholder="粘贴夸克 Cookie：__pus=...; __uid=...; __kps=..."
-            size="small"
-          />
-          <n-button type="primary" size="small" :loading="adding" @click="addAccount">验证并保存</n-button>
+      <section class="dt-panel">
+        <div class="dt-head">
+          <strong class="dt-title">网盘账号</strong>
+          <span v-if="accounts.length" class="dt-count">{{ accounts.length }}</span>
         </div>
-        <div v-if="message" class="local-hint">{{ message }}</div>
-        <div class="set-hint">浏览器登录 pan.quark.cn → DevTools → Network → 任意请求的 Cookie 请求头。凭据由系统密钥链加密保存在本机。</div>
-      </section>
+        <div class="dt-form">
+          <input v-model="form.name" class="dt-input" placeholder="名称（可选，如 夸克主号）">
+          <textarea
+            v-model="form.credential"
+            class="dt-input dt-textarea"
+            rows="3"
+            placeholder="粘贴夸克 Cookie：__pus=…; __uid=…; __kps=…"
+          />
+          <div class="dt-form-actions">
+            <button class="dt-btn dt-btn--primary" :disabled="adding" @click="addAccount">
+              {{ adding ? '验证中…' : '验证并保存' }}
+            </button>
+          </div>
+        </div>
+        <div class="dt-hint">浏览器登录 pan.quark.cn → DevTools → Network → 任意请求的 Cookie 请求头。凭据由系统密钥链加密保存在本机。</div>
 
-      <section v-if="accounts.length" class="setting-section">
-        <h3 class="local-list-title">账号</h3>
-        <div class="dav-account-row">
-          <n-button
+        <div v-if="accounts.length" class="dt-accounts">
+          <button
             v-for="a in accounts"
             :key="a.id"
-            size="small"
-            :type="activeId === a.id ? 'primary' : 'default'"
+            class="dt-account"
+            :class="{ active: activeId === a.id }"
             @click="selectAccount(a.id)"
           >
-            {{ a.name }}
-          </n-button>
-          <n-button v-if="activeId" size="small" type="error" ghost @click="removeAccount(activeId)">删除当前</n-button>
+            <span class="dt-mark">{{ a.name.slice(0, 1).toUpperCase() }}</span>
+            <span class="dt-account-name">{{ a.name }}</span>
+          </button>
+          <button v-if="activeId" class="dt-btn dt-btn--danger dt-btn--sm" @click="removeAccount(activeId)">删除当前</button>
         </div>
-
-        <div class="dav-nav">
-          <n-button size="tiny" :disabled="stack.length <= 1" @click="up()">上一级</n-button>
-          <span class="dav-path">{{ pathLabel }}</span>
-        </div>
-
-        <div class="dav-form drive-search">
-          <n-input v-model:value="keyword" placeholder="在网盘里搜索文件" size="small" @keyup.enter="runSearch" />
-          <n-button size="small" :loading="searching" @click="runSearch">搜索</n-button>
-          <n-button v-if="keyword || searchResults.length" size="small" @click="clearSearch">退出搜索</n-button>
-        </div>
-
-        <div v-if="loading" class="local-hint">读取中…</div>
-        <div class="local-list-section">
-          <div v-for="e in shownEntries" :key="e.fileId" class="local-item" @click="onEntryClick(e)">
-            <span class="local-item-name">{{ e.type === 'folder' ? '📁' : '🎬' }} {{ e.name }}</span>
-            <span v-if="e.type === 'file'" class="local-item-size">{{ fmtSize(e.size) }}</span>
-          </div>
-          <n-empty
-            v-if="!shownEntries.length && !loading && !searching"
-            :description="keyword ? '没有匹配的文件' : '空目录'"
-            size="small"
-            class="local-empty"
-          />
-        </div>
-        <div class="set-hint">仅能直接播放 mp4 / webm / HLS；mkv/avi 等封装浏览器解不了，会提示下载后播放。</div>
       </section>
-      <n-empty v-else description="添加一个网盘账号开始浏览" class="local-empty" />
+
+      <div v-if="message" class="dt-alert">{{ message }}</div>
+
+      <section v-if="accounts.length" class="dt-panel dt-browser">
+        <div class="dt-nav">
+          <button class="dt-btn dt-btn--ghost dt-btn--sm" :disabled="stack.length <= 1" @click="up()">上一级</button>
+          <span class="dt-path">{{ pathLabel }}</span>
+        </div>
+        <div class="dt-search">
+          <span class="dt-search-icon"><component :is="SearchOutline" /></span>
+          <input v-model="keyword" class="dt-input dt-input--bare" placeholder="在网盘里搜索文件" @keyup.enter="runSearch">
+          <button class="dt-btn dt-btn--ghost dt-btn--sm" :disabled="searching" @click="runSearch">{{ searching ? '搜索中…' : '搜索' }}</button>
+          <button v-if="keyword || searchResults.length" class="dt-btn dt-btn--ghost dt-btn--sm" @click="clearSearch">退出搜索</button>
+        </div>
+
+        <div v-if="loading" class="dt-hint">读取中…</div>
+        <div class="dt-list">
+          <button v-for="e in shownEntries" :key="e.fileId" class="dt-row" @click="onEntryClick(e)">
+            <span class="dt-thumb">
+              <component :is="e.type === 'folder' ? FolderOutline : VideocamOutline" class="dt-thumb-icon" />
+            </span>
+            <span class="dt-row-info">
+              <span class="dt-row-name" :title="e.name">{{ e.name }}</span>
+              <span class="dt-row-meta">{{ e.type === 'folder' ? '文件夹' : fmtSize(e.size) }}</span>
+            </span>
+          </button>
+          <div v-if="!shownEntries.length && !loading && !searching" class="dt-empty">
+            {{ keyword ? '没有匹配的文件' : '空目录' }}
+          </div>
+        </div>
+        <div class="dt-hint">仅能直接播放 mp4 / webm / HLS；mkv/avi 等封装浏览器解不了，会提示下载后播放。</div>
+      </section>
+      <div v-else class="dt-empty dt-empty--page">添加一个网盘账号开始浏览</div>
     </template>
   </div>
 </template>
 
 <style scoped>
-.drive-search { flex-direction: row; align-items: center; max-width: 640px; margin-bottom: 12px; }
+.drive-tab {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.dt-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+.dt-browser { flex: 1; }
+.dt-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px 8px;
+}
+.dt-title { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.dt-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.dt-form { display: flex; flex-direction: column; gap: 8px; padding: 0 14px; }
+.dt-input {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  outline: none;
+}
+.dt-input:focus { border-color: var(--accent); }
+.dt-input::placeholder { color: var(--text-muted); }
+.dt-textarea { height: auto; padding: 8px 10px; resize: vertical; line-height: 1.5; }
+.dt-input--bare { flex: 1; min-width: 0; height: 30px; border: none; background: transparent; padding: 0; }
+.dt-form-actions { display: flex; justify-content: flex-end; }
+
+.dt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 9px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.dt-btn:disabled { opacity: 0.5; cursor: default; }
+.dt-btn--primary { background: var(--accent-gradient); color: #fff; }
+.dt-btn--primary:hover:not(:disabled) { filter: brightness(1.08); }
+.dt-btn--ghost { border: 1px solid var(--border); background: var(--bg-surface); color: var(--text-secondary); font-weight: 500; }
+.dt-btn--ghost:hover:not(:disabled) { border-color: var(--border-hover); color: var(--text-primary); }
+.dt-btn--danger { background: color-mix(in oklab, var(--danger) 10%, transparent); color: var(--danger); }
+.dt-btn--sm { height: 28px; padding: 0 11px; font-size: 11px; }
+
+.dt-hint { padding: 8px 14px 10px; font-size: 10.5px; line-height: 1.6; color: var(--text-muted); }
+.dt-alert {
+  padding: 9px 12px;
+  border: 1px solid color-mix(in oklab, var(--danger) 24%, transparent);
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--danger) 8%, transparent);
+  color: var(--danger);
+  font-size: 12px;
+}
+.dt-empty { padding: 28px 14px; text-align: center; font-size: 12px; color: var(--text-muted); }
+.dt-empty--page {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  border: 1px dashed var(--border-hover);
+  border-radius: 12px;
+  background: var(--bg-surface);
+}
+
+.dt-accounts { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px 12px; }
+.dt-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px 5px 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-base);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.dt-account:hover { border-color: var(--border-hover); color: var(--text-primary); }
+.dt-account.active { border-color: color-mix(in oklab, var(--accent) 45%, transparent); background: var(--accent-bg); color: var(--text-primary); }
+.dt-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+}
+.dt-account.active .dt-mark { background: var(--accent-gradient); color: #fff; }
+
+.dt-nav { display: flex; align-items: center; gap: 10px; padding: 12px 14px 8px; }
+.dt-path { font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  margin: 0 14px 8px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-base);
+}
+.dt-search-icon { display: inline-flex; width: 13px; height: 13px; color: var(--text-muted); flex-shrink: 0; }
+
+.dt-list { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow-y: auto; padding: 2px 10px 8px; }
+.dt-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.dt-row:hover { background: var(--bg-hover); }
+.dt-thumb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.dt-thumb-icon { width: 16px; height: 16px; }
+.dt-row-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.dt-row-name { font-size: 12px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-row-meta { font-size: 10.5px; color: var(--text-muted); }
 </style>
