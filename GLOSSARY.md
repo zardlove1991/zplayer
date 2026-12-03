@@ -45,6 +45,13 @@ zplayer 领域词汇表。架构讨论、提交信息、报告用这里的词，
 - **画质档位（quality）**：跨源换源面板「哪个源更清楚」的唯一口径 `packages/shared/src/video/quality.ts`——高度一律按**短边**（采集站常宽高写反）；档位标签 15% 容差（1040/960 算 1080P）；来源分**探测**（probe，拉 master m3u8 解析 STREAM-INF）与**实测**（play，播放器 videoHeight），合并规则 play>probe、play 间取 max（防 ABR 起播低档低估）、明确档位不被「测不出/失败」抹掉；双 TTL（成功与「未知」30 天 / 失败 2 分钟——「测不出」也是要缓存的结论）；缓存键 `siteId:vodId` 不进 sync。探测器在渲染层（desktop `utils/quality-probe.ts`，m3u8 头 64KB 原生 fetch 不经 HttpClient）；徽标四态（数值/探测中/未知灰/未测到琥珀可重试）由 `describeQualityBadge` 纯函数驱动。2026-10-23 落地（批次 C）。
 - **播放恢复链（playback-recovery）**：hls 致命错误的自动处置决策器 `packages/shared/src/video/playback-recovery.ts`（只决策不碰 hls 实例）——网络退避（800ms×2 上限 8s ≤3 次）/ 媒体恢复链（recover → +swapAudioCodec ≤2 次）/ 硬失败直换源（manifest 解析/编码不兼容/level 空；manifestLoadError 走退避）/ FRAG_LOADED 清零 + 3s 静默窗。执行编排 `app-core/composables/usePlaybackRecovery.ts`（desktop 自动换源一次；TV 落切线路）；「黑屏有声」判愈只认 **FRAG_BUFFERED**（分片进 MSE buffer），playing 不算。2026-10-23 落地（批次 D）。
 
+## 网盘 / 文件源
+
+- **文件源（drive）**：网盘/SMB/WebDAV 的文件语义层，唯一实现 `packages/shared/src/drive/`。与视频域的「站点 → 影片 → 线路 → 集」刻意分离，是「账号 → 盘 → 目录 → 文件」。见 ADR-0007。
+- **DriveProvider**：单个网盘的协议实现，接口为 `list` / `get` / `search` / `resolveStream`；凭据由调用方以 `DriveAccount.credential` 注入，本层不持久化。新增盘 = `providers/<id>.ts` + registry 登记 + `DriveProviderId` 联合类型加一项。
+- **直链与必需头（DriveStream）**：`resolveStream` 的返回值是 `{ url, headers }` 整体，不是裸 URL。夸克的 headers 必须含 Cookie / UA / Origin / Referer / `x-urlp`；播放、缓存下载、字幕取回都必须原样携带，禁止只传 URL。
+- **凭据边界**：CLI 走 `--cookie` / 环境变量不落盘；桌面走 `safeStorage`；禁止 localStorage 明文（`LocalPlay` 的 `__webdav_media_accounts__` 是反面样板）。Cookie 不得拼进媒体 URL query。
+
 ## 源健康（C13）
 
 - **源健康内核（source-health）**：四域（video/live/novel/comic）源健康检测骨架的唯一实现 `packages/shared/src/core/source-health.ts` 三工厂——`createSourceHealthStore`（results/isChecking + persist ['results']，**store id 由域传原值**，persist 键零迁移）、`createSourceHealthChecker`（runCheck / checkOne in-flight 短路 / checkAllInBackground CONCURRENCY=2）、`createSourceHealthFormat`（isStale/dotClassFor/formatRelativeTime/summarize/pruneOrphans，1h/24h）。差异全经注入：probe（域能力探测，**契约不向骨架抛错**）、buildRecord（字段名差异）、fillStaleOnly（novel 特有后台只补缺失/超 1h）。**红线**：各域 store id 与记录字段名不许变（persist 兼容 + novel gate 门控契约押在其上）。

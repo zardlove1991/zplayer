@@ -166,6 +166,13 @@
       },
       "types": "./src/pan/index.ts"
     },
+    "./drive": {
+      "import": {
+        "types": "./src/drive/index.ts",
+        "default": "./src/drive/index.ts"
+      },
+      "types": "./src/drive/index.ts"
+    },
     "./torrent-search": {
       "import": {
         "types": "./src/torrent-search/index.ts",
