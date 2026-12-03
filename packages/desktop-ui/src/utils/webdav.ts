@@ -295,8 +295,8 @@ export interface WebDAVDirEntry {
 export async function listWebDAVDir(config: WebDAVConfig, dirPath = ''): Promise<WebDAVDirEntry[]> {
   const base = config.url.replace(/\/+$/, '')
   const target = `${base}${config.remotePath}${dirPath}`
-  const res = await webdavRequest({
-    url: target.endsWith('/') ? target : `${target}/`,
+  const requestUrl = target.endsWith('/') ? target : `${target}/`
+  const reqOpts = {
     method: 'PROPFIND',
     headers: {
       Authorization: basicAuth(config),
@@ -305,9 +305,25 @@ export async function listWebDAVDir(config: WebDAVConfig, dirPath = ''): Promise
     },
     body: '<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:displayname/><D:resourcetype/><D:getcontentlength/></D:prop></D:propfind>',
     timeout: 15000,
-  })
+  }
+  let res = await webdavRequest({ url: requestUrl, ...reqOpts })
+  // 部分 NAS（实测极空间）对集合路径末尾斜杠敏感：带斜杠 404、不带才认。
+  // 只在子目录 404 时换一种写法重试一次，根目录不折腾。
+  if (res.statusCode === 404) {
+    let pathname = ''
+    try { pathname = new URL(requestUrl).pathname } catch { /* 忽略 */ }
+    const alt = requestUrl.replace(/\/+$/, '')
+    if (pathname && pathname !== '/' && alt !== requestUrl) {
+      res = await webdavRequest({ url: alt, ...reqOpts })
+    }
+  }
   if (res.statusCode === 401) throw new Error('WebDAV 认证失败（401），请检查账号密码')
-  if (res.statusCode >= 400) throw new Error(`WebDAV 目录读取失败：HTTP ${res.statusCode}`)
+  if (res.statusCode >= 400) {
+    // 带上路径，方便判断是根目录还是子目录拼错（不涉及凭据）
+    let pathname = ''
+    try { pathname = new URL(target).pathname } catch { /* 忽略 */ }
+    throw new Error(`WebDAV 目录读取失败：HTTP ${res.statusCode}${pathname ? `（${pathname}）` : ''}`)
+  }
   const xml = String(res.data ?? '')
   if (/<!DOCTYPE/i.test(xml)) throw new Error('WebDAV 响应含 DOCTYPE 声明，已拒绝解析')
 
@@ -319,7 +335,7 @@ export async function listWebDAVDir(config: WebDAVConfig, dirPath = ''): Promise
     const hrefEl = [...r.children].find(c => c.localName === 'href')
     if (!hrefEl) continue
     const rawHref = hrefEl.textContent ?? ''
-    const decoded = decodeHref(rawHref)
+    const decoded = hrefToPath(rawHref)
     // 跳过目录本身（Depth:1 会回含自身）
     if (baseDirHref && (decoded === baseDirHref || decoded === `/${baseDirHref.replace(/^\/+/, '')}`)) continue
     const isDir = [...r.getElementsByTagName('*')].some(el => el.localName === 'collection')
@@ -331,7 +347,8 @@ export async function listWebDAVDir(config: WebDAVConfig, dirPath = ''): Promise
     if (prefix !== '/' && rel.startsWith(prefix)) rel = rel.slice(prefix.length) || '/'
     const name = (displayName && displayName.trim()) || rel.split('/').filter(Boolean).pop() || decoded
     entries.push({
-      href: rel.endsWith('/') ? rel : `${rel}/`,
+      // 只有目录补尾斜杠；文件补了会让「是否目录」的判断和播放路径都变味
+      href: isDir && !rel.endsWith('/') ? `${rel}/` : rel,
       name,
       isDir,
       size: sizeEl ? parseInt(sizeEl.textContent ?? '0', 10) || undefined : undefined,
@@ -346,6 +363,20 @@ function decodeHref(href: string): string {
   } catch {
     return href
   }
+}
+
+/**
+ * 服务端 href 归一：有的 NAS 回绝对 URL（http://host:5005/TV/）或带 query，
+ * 直接拼进下一个 PROPFIND 会变成 http://host/http://... → 404。
+ * 统一剥成 pathname、去掉 query/hash，再做百分号解码。
+ */
+function hrefToPath(raw: string): string {
+  let href = raw.trim()
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(href)) {
+    try { href = new URL(href).pathname } catch { /* 保持原样 */ }
+  }
+  href = href.split(/[?#]/)[0]
+  return decodeHref(href)
 }
 
 /** WebDAV 文件是否大概率可播（扩展名白名单，供浏览 UI 过滤） */
