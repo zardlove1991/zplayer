@@ -1843,7 +1843,7 @@ app.on('ready', () => {
 // ========== IPC：WebDAV 媒体流代理（zplayer:webdav-media，<video> 无法带认证头）==========
 // 凭据来自渲染层持久化的用户配置，经 register 进主进程内存表（不落盘）；流端点
 // /dav?token=&acc=&path= 附加 Basic 认证转发 + Range 透传。
-ipcMain.handle('zplayer:webdav-media:register', (_e, input) => {
+ipcMain.handle('zplayer:webdav-media:register', async (_e, input) => {
   try {
     if (!input || typeof input.baseUrl !== 'string' || !/^https?:\/\//i.test(input.baseUrl)) {
       return { ok: false, error: 'WebDAV 地址需以 http(s):// 开头' }
@@ -1851,7 +1851,9 @@ ipcMain.handle('zplayer:webdav-media:register', (_e, input) => {
     if (!input.username || typeof input.password !== 'string') {
       return { ok: false, error: 'WebDAV 账号信息不完整' }
     }
-    const r = registerWebDAVAccount({ baseUrl: input.baseUrl, username: input.username, password: input.password })
+    // registerWebDAVAccount 是 async（懒拉起服务需 await）；不 await 时展开 Promise
+    // 只剩 { ok: true }，渲染层拿不到 accId/port/token
+    const r = await registerWebDAVAccount({ baseUrl: input.baseUrl, username: input.username, password: input.password })
     return { ok: true, ...r }
   } catch (e) {
     return { ok: false, error: e.message }
