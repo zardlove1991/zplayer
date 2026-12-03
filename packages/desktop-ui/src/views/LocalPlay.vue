@@ -3,6 +3,7 @@
 // 本地与 WebDAV 走主进程 127.0.0.1 流服务（<video> 带不了 Authorization）；
 // 网盘文件由 DriveTab 注册带 Cookie 的媒体代理。视觉稿：zplayer.pen 本地播放两帧。
 import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
+import { NSelect } from 'naive-ui'
 import {
   AlertCircleOutline,
   AddOutline,
@@ -192,10 +193,12 @@ const DAV_PRESETS: DavPreset[] = [
   { id: 'jianguoyun', label: '坚果云', url: 'https://dav.jianguoyun.com/dav/' },
   { id: 'alist', label: 'Alist / OpenList', url: '', placeholder: 'http://192.168.1.10:5244/dav/', hint: 'Alist 可把百度网盘等第三方盘转成 WebDAV' },
   { id: 'synology', label: '群晖 NAS', url: '', placeholder: 'http://192.168.1.10:5005/dav/' },
+  { id: 'zspace', label: '极空间 NAS', url: '', placeholder: 'http://192.168.1.10:5005' },
   { id: 'nextcloud', label: 'Nextcloud', url: '', placeholder: 'https://cloud.example.com/remote.php/dav/files/你的用户名/' },
   { id: 'custom', label: '自定义地址', url: '', placeholder: 'https://…' },
 ]
-const davPresetId = ref('')
+const davPresetId = ref<string | null>(null)
+const davPresetOptions = DAV_PRESETS.map(p => ({ label: p.label, value: p.id }))
 const davPreset = computed(() => DAV_PRESETS.find(p => p.id === davPresetId.value) ?? null)
 /** 服务商自带完整地址时锁定输入框，选模板型时仍允许补全主机 */
 const davUrlLocked = computed(() => !!davPreset.value?.url)
@@ -597,13 +600,15 @@ onUnmounted(() => {
             <span>显示名称</span>
             <input v-model="davForm.name" class="lp-input" placeholder="可选，如 坚果云">
           </label>
-          <label class="lp-field">
+          <div class="lp-field">
             <span>服务商</span>
-            <select v-model="davPresetId" class="lp-input lp-select">
-              <option value="" disabled>选择服务商</option>
-              <option v-for="p in DAV_PRESETS" :key="p.id" :value="p.id">{{ p.label }}</option>
-            </select>
-          </label>
+            <NSelect
+              v-model:value="davPresetId"
+              :options="davPresetOptions"
+              placeholder="选择服务商"
+              size="small"
+            />
+          </div>
           <label class="lp-field">
             <span>服务器地址</span>
             <input
@@ -634,7 +639,7 @@ onUnmounted(() => {
           <component :is="LockClosedOutline" class="lp-hint-icon" />
           <div>
             <span>凭据仅保存在本机浏览器存储</span>
-            <span>支持坚果云 / AList / 群晖 / Nextcloud 等任意 WebDAV</span>
+            <span>支持坚果云 / AList / 群晖 / 极空间 / Nextcloud 等任意 WebDAV</span>
           </div>
         </div>
       </aside>
@@ -720,7 +725,7 @@ onUnmounted(() => {
         <div v-else class="lp-stage-empty lp-stage-empty--inline">
           <component :is="CloudOutline" class="lp-empty-icon" />
           <strong class="lp-empty-title">添加一个 WebDAV 账号开始浏览</strong>
-          <span class="lp-empty-desc">坚果云 / AList / 群晖 / Nextcloud 均可</span>
+          <span class="lp-empty-desc">坚果云 / AList / 群晖 / 极空间 / Nextcloud 均可</span>
           <button class="lp-btn lp-btn--primary" @click="davFormOpen = true">添加账号</button>
         </div>
       </section>
@@ -742,7 +747,7 @@ onUnmounted(() => {
         <div class="lp-info-divider" />
         <span class="lp-info-label">支持的网盘服务</span>
         <div class="lp-chips">
-          <span v-for="name in ['坚果云', 'AList', '群晖 NAS', 'Nextcloud', '任意 WebDAV']" :key="name" class="lp-chip">{{ name }}</span>
+          <span v-for="name in ['坚果云', 'AList', '群晖 NAS', '极空间 NAS', 'Nextcloud', '任意 WebDAV']" :key="name" class="lp-chip">{{ name }}</span>
         </div>
       </aside>
     </div>
@@ -1165,8 +1170,6 @@ onUnmounted(() => {
 .lp-input:focus { border-color: var(--accent); }
 .lp-input::placeholder { color: var(--text-muted); }
 .lp-input[readonly] { color: var(--text-secondary); background: var(--bg-base); cursor: default; }
-.lp-select { cursor: pointer; }
-.lp-select option { background: var(--bg-elevated); color: var(--text-primary); }
 .lp-field-hint { margin: 0; font-size: 10px; line-height: 1.5; color: var(--text-muted); }
 .lp-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
 

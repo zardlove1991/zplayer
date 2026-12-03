@@ -3,7 +3,8 @@
 // hls.js 用假实现（不真的解码），DriveTab 打桩，只验证父组件接线。
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent } from 'vue'
+import { defineComponent, nextTick } from 'vue'
+import { NSelect } from 'naive-ui'
 import { resetDesktopPlatformForTest, setDesktopPlatform } from '@/platform/current'
 import { createFakePlatform } from '../../test/fake-platform'
 
@@ -112,7 +113,8 @@ describe('LocalPlay WebDAV 账号表单', () => {
     await clickTab(wrapper, 'WebDAV 网盘')
     await wrapper.find('button[title="添加账号"]').trigger('click')
 
-    await wrapper.find('select').setValue('jianguoyun')
+    wrapper.findComponent(NSelect).vm.$emit('update:value', 'jianguoyun')
+    await nextTick()
 
     const url = wrapper.find('input[readonly]')
     expect(url.exists()).toBe(true)
