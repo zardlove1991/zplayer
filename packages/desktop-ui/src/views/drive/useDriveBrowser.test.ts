@@ -58,4 +58,29 @@ describe('useDriveBrowser', () => {
     expect(browser.error.value).toBe('请先添加网盘账号')
     expect(provider.list).not.toHaveBeenCalled()
   })
+
+  it('并发切换目录时丢弃先返回的旧结果（只认最后一次）', async () => {
+    const slowRoot = [{ ...folder, fileId: 'old', name: '旧目录内容' }]
+    const fastChild = [{ ...folder, fileId: 'new', name: '新目录内容', type: 'file' }]
+    let releaseRoot: (v: { entries: DriveEntry[], hasMore: boolean }) => void = () => {}
+    const provider = {
+      ...fakeProvider({}),
+      list: vi.fn(((_acc: DriveAccount, parent?: string) => {
+        if (parent === '0') {
+          return new Promise(resolve => { releaseRoot = resolve })
+        }
+        return Promise.resolve({ entries: fastChild, hasMore: false })
+      }) as unknown as DriveProvider['list']),
+    } as DriveProvider
+    const browser = useDriveBrowser({ provider, account: () => account })
+
+    const first = browser.load() // 根目录请求挂起
+    await browser.enter(folder) // 子目录请求先返回
+    expect(browser.entries.value.map(e => e.name)).toEqual(['新目录内容'])
+
+    releaseRoot({ entries: slowRoot, hasMore: false }) // 旧请求最后才回来
+    await first
+    expect(browser.entries.value.map(e => e.name)).toEqual(['新目录内容'])
+    expect(browser.loading.value).toBe(false)
+  })
 })

@@ -50,8 +50,15 @@ function fmtSize(size: number): string {
 
 async function refreshAccounts() {
   if (!bridge) return
-  accounts.value = await bridge.listAccounts()
-  if (!activeId.value && accounts.value.length) activeId.value = accounts.value[0].id
+  try {
+    accounts.value = await bridge.listAccounts()
+    if (!activeId.value && accounts.value.length) activeId.value = accounts.value[0].id
+  }
+  catch (err) {
+    // 账号文件损坏 / 密钥链失效必须显式告诉用户，不能装作“还没有账号”
+    accounts.value = []
+    hint.value = err instanceof Error ? err.message : '读取网盘账号失败'
+  }
 }
 
 async function resetToRoot() {

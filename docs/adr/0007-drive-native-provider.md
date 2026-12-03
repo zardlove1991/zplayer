@@ -23,9 +23,9 @@
 
 - `packages/shared/src/drive` 成为网盘协议的唯一实现；新增盘 = 新增一个 `providers/<id>.ts` 并在 registry 登记。
 - 凭据持久化分层：CLI 走 `--cookie` / 环境变量，不落盘；桌面走 `safeStorage`；绝不进 localStorage（`LocalPlay` 现有的 `__webdav_media_accounts__` 明文 Basic 凭据是反面样板）。
-- 播放必须携带 `DriveStream.headers`（Cookie / UA / Referer / x-urlp）。桌面端由独立的 `apps/desktop/electron/drive-media-service.js` 承担（与 `webdav-media-service` 同一安全模型：127.0.0.1 + 会话 token + 账号注册表，凭据不进 URL query），额外加了 HMAC 签名与 m3u8 子 URI 重写。没有直接泛化 WebDAV 服务，是因为两者的上游约束不同（路径白名单 vs 任意签名直链），拆开更不容易互相污染。
+- 播放必须携带 `DriveStream.headers`（Cookie / UA / Referer / x-urlp）。桌面端由独立的 `apps/desktop/electron/drive-media-service.js` 承担（与 `webdav-media-service` 同一安全模型：127.0.0.1 + 会话 token + 账号注册表，凭据不进 URL query），额外加了 HMAC 签名与 m3u8 子 URI 重写。签名密钥 `secret` 独立于 URL 里的 token 且只留主进程（拿到一条播放地址不能伪造别的 URL）；Cookie/Authorization 只发给与注册直链同注册域的主机，播放列表/302 指向第三方域时剥离。没有直接泛化 WebDAV 服务，是因为两者的上游约束不同（路径白名单 vs 任意签名直链），拆开更不容易互相污染。
 - 协议变更风险自担：夸克等是国内网盘的非官方接口，失效时由 zplayer 自己跟。这也是选择「先 CLI 后 UI」的原因——协议坏了先在命令行暴露。
 - 已落地（2026-12-03）：
   - `drive` 领域 + 夸克 provider + 12 项单测 + `zplayer drive providers|ls|search|url` 命令组。
-  - Electron：`drive-media-service`（8 项代理测试）+ `drive-account-store`（safeStorage 加密落盘，4 项测试）+ `DesktopDriveBridge` 强类型桥 + 本地播放页「网盘文件」tab（浏览/搜索/播放，HLS 走 hls.js）。
+  - Electron：`drive-media-service`（12 项代理测试：签名/跨域剥离 Cookie/302 后按最终 URL 解析分片/Range 透传）+ `drive-account-store`（safeStorage 加密落盘，5 项测试）+ `DesktopDriveBridge` 强类型桥 + 本地播放页「网盘文件」tab（浏览/搜索/播放，HLS 走 hls.js），播放失败（403/过期/编码不支持）有明确提示，切 tab 会销毁/重挂 hls 实例。
 - 待办：真实账号端到端验证（浏览器 Cookie → 播放 mp4 / m3u8）、115 / 123 / 阿里 / 百度 provider、扫码登录、多账号切换 UI、Tauri 壳接线、移动端（AList 直链或先下载后播放）。

@@ -50,9 +50,19 @@ describe('createDriveAccountStore', () => {
     expect(await store.list()).toEqual([])
   })
 
-  it('文件损坏 / unpack 抛错 → 返回空列表而不是崩溃', async () => {
+  it('文件不存在 → 空列表', async () => {
+    const { store } = await tmpStore()
+    expect(await store.list()).toEqual([])
+  })
+
+  it('文件损坏 / unpack 抛错 → 报错而不是当空列表（避免 save 覆盖原文件）', async () => {
     const { file, store } = await tmpStore()
     await writeFile(file, 'not-encrypted', 'utf8')
-    expect(await store.list()).toEqual([])
+    await expect(store.list()).rejects.toThrow('损坏')
+    // 关键：list 失败时 save 也必须失败，且原文件一个字节都不动
+    await expect(store.save({ provider: 'quark', name: 'a', credential: 'c' })).rejects.toThrow('损坏')
+    expect(await readFile(file, 'utf8')).toBe('not-encrypted')
+    await expect(store.remove('quark-1')).rejects.toThrow('损坏')
+    expect(await readFile(file, 'utf8')).toBe('not-encrypted')
   })
 })

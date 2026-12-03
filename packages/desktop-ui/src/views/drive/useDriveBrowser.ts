@@ -21,11 +21,17 @@ export function useDriveBrowser(options: {
 
   const pathLabel = computed(() => stack.value.map(node => node.name).join(' / '))
 
+  // 竞态守卫：连续 enter/up 会并发发请求，只认最后一次发起的那次结果。
+  // 否则慢的旧请求后到，会把用户已经切走的目录内容盖回来。
+  let seq = 0
+
   async function load(): Promise<void> {
+    const mySeq = ++seq
     const account = options.account()
     if (!account) {
       error.value = '请先添加网盘账号'
       entries.value = []
+      loading.value = false
       return
     }
     loading.value = true
@@ -36,14 +42,16 @@ export function useDriveBrowser(options: {
         page: 1,
         pageSize: options.pageSize ?? 100,
       })
+      if (mySeq !== seq) return
       entries.value = result.entries
     }
     catch (err) {
+      if (mySeq !== seq) return
       error.value = err instanceof Error ? err.message : '目录读取失败'
       entries.value = []
     }
     finally {
-      loading.value = false
+      if (mySeq === seq) loading.value = false
     }
   }
 

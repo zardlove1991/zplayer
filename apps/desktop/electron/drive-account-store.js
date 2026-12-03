@@ -1,7 +1,8 @@
 // ========== 网盘账号存储（Electron 主进程） ==========
 // 账号凭据（夸克 Cookie 等）落 userData/drive-accounts.json，编码由调用方注入：
 // 生产用 safeStorage（Windows DPAPI / macOS Keychain / Linux libsecret），测试用可逆编码。
-// 文件损坏 / 解密失败一律当空列表处理——用户重新填，不阻塞应用启动。
+// 文件不存在 → 空列表；文件损坏 / 解密失败 → 抛错，绝不静默当空列表再写回
+// （否则用户只是没看到账号，下一次 save 就把原文件覆盖成只剩新账号）。
 // 写路径串行化 + 临时文件 rename，避免并发保存互相覆盖或留下半截 JSON。
 import crypto from 'node:crypto'
 import fsp from 'node:fs/promises'
@@ -49,15 +50,23 @@ export function createDriveAccountStore({ file, pack, unpack }) {
   }
 
   async function read() {
+    let raw
     try {
-      const raw = await fsp.readFile(file, 'utf8')
-      const list = unpack(raw)
-      return Array.isArray(list) ? list.filter(isValidStored) : []
+      raw = await fsp.readFile(file, 'utf8')
     }
-    catch {
-      // 文件不存在 / 编码损坏 / 解密失败：都当空列表
-      return []
+    catch (err) {
+      if (err && err.code === 'ENOENT') return []
+      throw new Error(`读取网盘账号失败：${err instanceof Error ? err.message : String(err)}`)
     }
+    let list
+    try {
+      list = unpack(raw)
+    }
+    catch (err) {
+      throw new Error(`网盘账号文件损坏或无法解密，请备份后重新添加账号：${err instanceof Error ? err.message : String(err)}`)
+    }
+    if (!Array.isArray(list)) throw new Error('网盘账号文件格式非法，请备份后重新添加账号')
+    return list.filter(isValidStored)
   }
 
   async function write(list) {

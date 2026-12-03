@@ -5,10 +5,13 @@
 // 转发时注入该账号注册时给的完整请求头，Range / If-Range 透传，3xx 跟随（每跳都带头）。
 // 上游是 m3u8 时把逐行 URI 重写成同格式的代理地址，分片请求才能继续带 Cookie。
 //
-// 安全模型（同 webdav-media-service）：
+// 安全模型（同 webdav-media-service，另加两道）：
 //   - 只绑 127.0.0.1；token 每次服务拉起随机生成，退出即失效
-//   - 上游 URL 必须带 HMAC 签名（密钥 = token），代理不是开放转发器
+//   - 签名密钥 secret 单独随机生成，**不出现在 URL 里**——拿到一条播放 URL 的人
+//     无法用它伪造其它 URL 的签名（token 只做会话校验）
 //   - 账号头只存在主进程内存，不落盘、不进 URL、不写日志
+//   - Cookie/Authorization 只发给「与注册直链同注册域」的主机；播放列表或 302
+//     指向第三方域时剥离，避免恶意 m3u8 把 Cookie 带去外站
 import http from 'node:http'
 import https from 'node:https'
 import crypto from 'node:crypto'
@@ -19,23 +22,42 @@ const MAX_REDIRECTS = 3
 const UPSTREAM_TIMEOUT = 30_000
 /** 代理自身不允许被覆盖的头（由 Node / 上游语义决定） */
 const DROPPED_HEADERS = new Set(['host', 'connection', 'content-length'])
+/** 只在受信域发送的凭据头 */
+const CREDENTIAL_HEADERS = new Set(['cookie', 'authorization'])
 /** 透传给客户端的上游响应头 */
 const PASS_HEADERS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified']
 
 /** 可注入的状态（测试直接构造；生产用模块级单例） */
 export function createDriveMediaState() {
-  return { token: '', accounts: new Map() }
+  return { token: '', secret: '', accounts: new Map() }
 }
 
-/** 签名 = HMAC-SHA256(token, accId + '\n' + url) 前 16 hex */
-export function signProxyUrl(token, accountId, upstreamUrl) {
-  return crypto.createHmac('sha256', token).update(`${accountId}\n${upstreamUrl}`).digest('hex').slice(0, 16)
+/** 签名 = HMAC-SHA256(secret, accId + '\n' + url) 前 16 hex；secret 只留主进程 */
+export function signProxyUrl(secret, accountId, upstreamUrl) {
+  return crypto.createHmac('sha256', secret).update(`${accountId}\n${upstreamUrl}`).digest('hex').slice(0, 16)
 }
 
-export function buildProxyUrl({ port, token, accountId, upstreamUrl }) {
+export function buildProxyUrl({ port, token, secret, accountId, upstreamUrl }) {
   const encoded = Buffer.from(upstreamUrl, 'utf8').toString('base64url')
-  const sig = signProxyUrl(token, accountId, upstreamUrl)
+  const sig = signProxyUrl(secret, accountId, upstreamUrl)
   return `http://127.0.0.1:${port}/drive?token=${token}&acc=${encodeURIComponent(accountId)}&u=${encoded}&s=${sig}`
+}
+
+/**
+ * host 是否与任一受信 host 同注册域（最后两级标签相同）。
+ * 用于决定是否发送 Cookie：同域子域放行，跨域一律剥离。
+ */
+export function isTrustedHost(host, trusted) {
+  const target = String(host || '').toLowerCase()
+  if (!target) return false
+  const tail = target.split('.').filter(Boolean).slice(-2).join('.')
+  for (const item of trusted) {
+    const candidate = String(item || '').toLowerCase()
+    if (!candidate) continue
+    if (target === candidate) return true
+    if (tail && tail === candidate.split('.').filter(Boolean).slice(-2).join('.')) return true
+  }
+  return false
 }
 
 /**
@@ -76,8 +98,19 @@ export function isPlaylist(url, contentType = '') {
   }
 }
 
-/** 发上游请求并跟随重定向（每跳都带同一组账号头）。 */
-function requestUpstream(url, method, headers, redirectsLeft) {
+/** 按目标 host 组装请求头：跨域剥离凭据头。 */
+function headersForHost(account, hostname, extra) {
+  const trusted = isTrustedHost(hostname, account.hosts)
+  const headers = {}
+  for (const [key, value] of Object.entries(account.headers)) {
+    if (!trusted && CREDENTIAL_HEADERS.has(key.toLowerCase())) continue
+    headers[key] = value
+  }
+  return { ...headers, ...extra }
+}
+
+/** 发上游请求并跟随重定向（每跳按目标 host 重新决定是否带凭据头）。 */
+function requestUpstream(url, method, account, extraHeaders, redirectsLeft) {
   return new Promise((resolve, reject) => {
     let target
     try {
@@ -88,14 +121,20 @@ function requestUpstream(url, method, headers, redirectsLeft) {
       return
     }
     const mod = target.protocol === 'https:' ? https : http
+    const headers = headersForHost(account, target.hostname, extraHeaders)
     const upstreamReq = mod.request(target, { method, headers }, (upstream) => {
       const status = upstream.statusCode || 502
-      if (status >= 300 && status < 400 && upstream.headers.location && redirectsLeft > 0) {
+      if (status >= 300 && status < 400 && upstream.headers.location) {
+        if (redirectsLeft <= 0) {
+          upstream.resume()
+          reject(new Error('重定向次数过多'))
+          return
+        }
         upstream.resume()
-        resolve(requestUpstream(new URL(upstream.headers.location, target).href, method, headers, redirectsLeft - 1))
+        resolve(requestUpstream(new URL(upstream.headers.location, target).href, method, account, extraHeaders, redirectsLeft - 1))
         return
       }
-      resolve(upstream)
+      resolve({ upstream, finalUrl: target.href })
     })
     upstreamReq.on('error', reject)
     upstreamReq.setTimeout(UPSTREAM_TIMEOUT, () => upstreamReq.destroy(new Error('上游请求超时')))
@@ -129,27 +168,29 @@ export async function handleDriveRequest(req, res, state) {
   }
   catch { /* 落到下面的 400 */ }
   if (!/^https?:\/\//i.test(upstreamUrl)) return json(400, { error: 'bad url' })
-  if (String(url.searchParams.get('s') || '') !== signProxyUrl(state.token, accountId, upstreamUrl)) {
+  if (String(url.searchParams.get('s') || '') !== signProxyUrl(state.secret, accountId, upstreamUrl)) {
     return json(403, { error: 'bad signature' })
   }
 
-  const headers = { ...account.headers, 'Accept-Encoding': 'identity' }
-  if (req.headers.range) headers.Range = req.headers.range
-  if (req.headers['if-range']) headers['If-Range'] = req.headers['if-range']
+  const extraHeaders = { 'Accept-Encoding': 'identity' }
+  if (req.headers.range) extraHeaders.Range = req.headers.range
+  if (req.headers['if-range']) extraHeaders['If-Range'] = req.headers['if-range']
 
-  let upstream
+  let result
   try {
-    upstream = await requestUpstream(upstreamUrl, req.method === 'HEAD' ? 'HEAD' : 'GET', headers, MAX_REDIRECTS)
+    result = await requestUpstream(upstreamUrl, req.method === 'HEAD' ? 'HEAD' : 'GET', account, extraHeaders, MAX_REDIRECTS)
   }
   catch (err) {
     return json(502, { error: `上游请求失败：${err instanceof Error ? err.message : String(err)}` })
   }
 
+  const { upstream, finalUrl } = result
   const status = upstream.statusCode || 502
   const contentType = String(upstream.headers['content-type'] || '')
 
-  // 播放列表：仅 200 且确认是 HLS 时缓冲 + 重写；上游错误（403 等）原样透传状态
-  if (status === 200 && req.method !== 'HEAD' && isPlaylist(upstreamUrl, contentType)) {
+  // 播放列表：仅 200 且确认是 HLS 时缓冲 + 重写；上游错误（403 等）原样透传状态。
+  // 基准 URL 必须用重定向后的 finalUrl（302 到 CDN 时相对分片按 CDN 目录解析）。
+  if (status === 200 && req.method !== 'HEAD' && isPlaylist(finalUrl, contentType)) {
     const chunks = []
     try {
       for await (const chunk of upstream) chunks.push(chunk)
@@ -158,10 +199,11 @@ export async function handleDriveRequest(req, res, state) {
       return json(502, { error: `上游读取失败：${err instanceof Error ? err.message : String(err)}` })
     }
     const body = rewritePlaylist(Buffer.concat(chunks).toString('utf8'), {
-      baseUrl: upstreamUrl,
+      baseUrl: finalUrl,
       toProxyUrl: abs => buildProxyUrl({
         port: req.socket.localPort,
         token: state.token,
+        secret: state.secret,
         accountId,
         upstreamUrl: abs,
       }),
@@ -211,12 +253,14 @@ async function ensureService() {
     httpServer = bound.server
     currentPort = bound.port
     state.token = crypto.randomBytes(16).toString('hex')
+    state.secret = crypto.randomBytes(32).toString('hex')
   })
 }
 
 /**
  * 注册一条可播放流：账号头进内存表，返回带签名的本地代理地址。
  * headers 为 provider.resolveStream 的完整返回（含 Cookie）；只存在内存。
+ * hosts 用注册直链的 host 作为受信基准，跨域的播放列表/重定向不带 Cookie。
  */
 export async function registerDriveStream(input) {
   try {
@@ -236,10 +280,17 @@ export async function registerDriveStream(input) {
     }
 
     await ensureService()
-    state.accounts.set(accountId, { headers })
+    const host = new URL(upstreamUrl).hostname
+    state.accounts.set(accountId, { headers, hosts: new Set([host]) })
     return {
       ok: true,
-      mediaUrl: buildProxyUrl({ port: currentPort, token: state.token, accountId, upstreamUrl }),
+      mediaUrl: buildProxyUrl({
+        port: currentPort,
+        token: state.token,
+        secret: state.secret,
+        accountId,
+        upstreamUrl,
+      }),
     }
   }
   catch (err) {
@@ -254,6 +305,7 @@ export function removeDriveAccount(accountId) {
 export function stopDriveMediaService() {
   state.accounts.clear()
   state.token = ''
+  state.secret = ''
   if (httpServer) {
     try { httpServer.close() } catch { /* 忽略 */ }
     httpServer = null

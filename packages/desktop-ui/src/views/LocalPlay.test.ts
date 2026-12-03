@@ -1,0 +1,109 @@
+// @vitest-environment happy-dom
+// LocalPlay 网盘播放生命周期：切 tab 销毁/重挂 hls.js、fatal 错误文案、过期地址提示。
+// hls.js 用假实现（不真的解码），DriveTab 打桩，只验证父组件接线。
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { defineComponent } from 'vue'
+import { resetDesktopPlatformForTest, setDesktopPlatform } from '@/platform/current'
+import { createFakePlatform } from '../../test/fake-platform'
+
+const { instances } = vi.hoisted(() => ({ instances: [] as any[] }))
+
+vi.mock('hls.js', () => {
+  class FakeHls {
+    static isSupported = () => true
+    static Events = { ERROR: 'hlsError' }
+    static ErrorTypes = { MEDIA_ERROR: 'mediaError' }
+    loadSource = vi.fn()
+    attachMedia = vi.fn()
+    destroy = vi.fn()
+    recoverMediaError = vi.fn()
+    handlers: Record<string, (evt: unknown, data: any) => void> = {}
+    on(event: string, cb: (evt: unknown, data: any) => void) {
+      this.handlers[event] = cb
+    }
+
+    constructor() {
+      instances.push(this)
+    }
+  }
+  return { default: FakeHls }
+})
+
+// DriveTab 在模块顶层读平台，必须先注入 fake 平台再动态加载 LocalPlay
+setDesktopPlatform(createFakePlatform().platform)
+const { default: LocalPlay } = await import('./LocalPlay.vue')
+
+const DriveStub = defineComponent({ name: 'DriveTab', emits: ['play'], render: () => null })
+
+function mountPage() {
+  return mount(LocalPlay, { global: { stubs: { DriveTab: DriveStub } } })
+}
+
+function clickTab(wrapper: ReturnType<typeof mountPage>, label: string) {
+  const btn = wrapper.findAll('button').find(b => b.text() === label)
+  if (!btn) throw new Error(`找不到 tab：${label}`)
+  return btn.trigger('click')
+}
+
+function emitPlay(wrapper: ReturnType<typeof mountPage>, kind: 'file' | 'hls' = 'hls') {
+  wrapper.findComponent(DriveStub).vm.$emit('play', {
+    label: '夸克 · 片子',
+    url: 'http://127.0.0.1:29090/drive?token=t&acc=a&u=x&s=y',
+    resumeKey: 'drive:a:1',
+    kind,
+  })
+}
+
+describe('LocalPlay 网盘播放', () => {
+  beforeEach(() => {
+    instances.length = 0
+  })
+
+  it('播 HLS 时挂 hls.js；切走销毁，切回重新 attach', async () => {
+    const wrapper = mountPage()
+    await clickTab(wrapper, '网盘文件')
+    emitPlay(wrapper, 'hls')
+    await flushPromises()
+
+    expect(instances).toHaveLength(1)
+    expect(instances[0].loadSource).toHaveBeenCalledWith(expect.stringContaining('/drive?'))
+    expect(instances[0].attachMedia).toHaveBeenCalledTimes(1)
+    expect(instances[0].attachMedia.mock.calls[0][0].tagName).toBe('VIDEO')
+
+    await clickTab(wrapper, '本地文件')
+    await flushPromises()
+    expect(instances[0].destroy).toHaveBeenCalledTimes(1)
+
+    // 切回网盘 tab：<video> 是新的 DOM 节点，必须重新 attach，否则黑屏
+    await clickTab(wrapper, '网盘文件')
+    await flushPromises()
+    expect(instances).toHaveLength(2)
+    expect(instances[1].attachMedia).toHaveBeenCalledTimes(1)
+  })
+
+  it('hls fatal 403 → 提示地址过期，并销毁实例', async () => {
+    const wrapper = mountPage()
+    await clickTab(wrapper, '网盘文件')
+    emitPlay(wrapper, 'hls')
+    await flushPromises()
+
+    instances[0].handlers.hlsError({}, { fatal: true, type: 'networkError', response: { code: 403 } })
+    await flushPromises()
+
+    expect(instances[0].destroy).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('播放地址已过期')
+  })
+
+  it('普通文件不加载 hls.js（直接走 <video src>）', async () => {
+    const wrapper = mountPage()
+    await clickTab(wrapper, '网盘文件')
+    emitPlay(wrapper, 'file')
+    await flushPromises()
+
+    expect(instances).toHaveLength(0)
+    expect(wrapper.find('video').attributes('src')).toContain('/drive?')
+  })
+})
+
+afterAll(() => { resetDesktopPlatformForTest() })

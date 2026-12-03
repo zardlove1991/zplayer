@@ -51,8 +51,8 @@ zplayer 领域词汇表。架构讨论、提交信息、报告用这里的词，
 - **DriveProvider**：单个网盘的协议实现，接口为 `list` / `get` / `search` / `resolveStream`；凭据由调用方以 `DriveAccount.credential` 注入，本层不持久化。新增盘 = `providers/<id>.ts` + registry 登记 + `DriveProviderId` 联合类型加一项。
 - **直链与必需头（DriveStream）**：`resolveStream` 的返回值是 `{ url, headers }` 整体，不是裸 URL。夸克的 headers 必须含 Cookie / UA / Origin / Referer / `x-urlp`；播放、缓存下载、字幕取回都必须原样携带，禁止只传 URL。
 - **凭据边界**：CLI 走 `--cookie` / 环境变量不落盘；桌面走 `safeStorage`；禁止 localStorage 明文（`LocalPlay` 的 `__webdav_media_accounts__` 是反面样板）。Cookie 不得拼进媒体 URL query。
-- **网盘媒体代理（drive-media-service）**：桌面端 127.0.0.1 本地代理，把 `DriveStream.headers` 注入到 `<video>` / hls.js 的请求上（浏览器禁止设置 Cookie/Referer）。地址形态 `/drive?token=&acc=&u=<base64url>&s=<HMAC>`：`s` 由会话 token 派生，代理不是开放转发器；m3u8 子 URI 会被重写成同格式地址，分片才能继续带 Cookie。token 随服务拉起随机生成，应用退出即失效。
-- **网盘账号（桌面持久化）**：`{ id, provider, name, credential }`，由主进程 `drive-account-store` 用 safeStorage 加密写 `userData/drive-accounts.json`；渲染层只在运行时拿到原值，凭据不进媒体 URL、不进日志。
+- **网盘媒体代理（drive-media-service）**：桌面端 127.0.0.1 本地代理，把 `DriveStream.headers` 注入到 `<video>` / hls.js 的请求上（浏览器禁止设置 Cookie/Referer）。地址形态 `/drive?token=&acc=&u=<base64url>&s=<HMAC>`：`token` 是会话校验值，`s = HMAC-SHA256(secret, accId + url)` 而 `secret` 只留主进程、**不进 URL**（拿到一条播放地址无法伪造别的 URL）；m3u8 子 URI 会被重写成同格式地址，分片才能继续带 Cookie。Cookie/Authorization 只发给与注册直链同注册域的主机，播放列表或 302 指向第三方域时剥离。token/secret 随服务拉起随机生成，应用退出即失效。
+- **网盘账号（桌面持久化）**：`{ id, provider, name, credential }`，由主进程 `drive-account-store` 用 safeStorage 加密写 `userData/drive-accounts.json`；系统密钥链不可用时**拒绝保存**（不降级明文）；文件损坏时读取报错而非当空列表，避免下一次保存把原文件覆盖；渲染层只在运行时拿到原值，凭据不进媒体 URL、不进日志。
 
 ## 源健康（C13）
 

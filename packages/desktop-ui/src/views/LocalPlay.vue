@@ -77,6 +77,8 @@ const current = ref<PlayTarget | null>(null)
 const videoSrc = computed(() => (current.value?.kind === 'hls' ? undefined : current.value?.url))
 const busy = ref(false)
 const hint = ref('')
+/** 播放期错误（地址过期 / 403 / 解码失败）；与 tab 内提示分开，跟着播放器显示 */
+const playError = ref('')
 const lastPort = ref(0)
 const lastToken = ref('')
 
@@ -253,39 +255,74 @@ function playDav(entry: WebDAVDirEntry) {
 
 // ─── 网盘 tab（HLS 由 hls.js 接管）───
 let hls: any = null
+// 代际守卫：动态 import 期间用户可能已经切走/换片，别把旧实例挂到新 <video> 上
+let hlsSeq = 0
 
 function destroyHls() {
-  hls?.destroy()
+  hlsSeq++
+  try { hls?.destroy() } catch { /* 已销毁 */ }
   hls = null
 }
 
+/** 403/410 多数是网盘直链过期（10 分钟级）或 Cookie 失效，文案要指向「重新打开/重新登录」 */
+function describeStreamError(code?: number): string {
+  if (code === 401 || code === 403 || code === 410) return '播放地址已过期或没有权限，请重新打开该文件（必要时重新登录网盘）'
+  if (code === 404) return '文件不存在或已被移动'
+  return '视频加载失败，可能是地址已过期或编码不受支持'
+}
+
+function onVideoError() {
+  const err = videoEl.value?.error
+  // MediaError: 3=解码失败 4=封装/编码不受支持；HLS 的 HTTP 错误走下面的 hls.js ERROR 事件
+  playError.value = err?.code === 4
+    ? '浏览器无法解码该视频（编码或封装不受支持），请下载后播放'
+    : describeStreamError()
+}
+
 async function attachHls(url: string) {
+  const seq = ++hlsSeq
   const video = videoEl.value
   if (!video) return
   try {
     const { default: Hls } = await import('hls.js')
+    if (seq !== hlsSeq) return // 加载期间已切走
     if (!Hls.isSupported()) {
-      hint.value = '当前环境不支持 HLS 播放'
+      playError.value = '当前环境不支持 HLS 播放'
       return
     }
-    hls = new Hls()
-    hls.loadSource(url)
-    hls.attachMedia(video)
+    const instance = new Hls()
+    hls = instance
+    instance.on(Hls.Events.ERROR, (_evt: unknown, data: { fatal?: boolean, type?: string, response?: { code?: number } }) => {
+      if (!data?.fatal) return
+      if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+        instance.recoverMediaError()
+        return
+      }
+      destroyHls()
+      playError.value = describeStreamError(data.response?.code)
+    })
+    instance.loadSource(url)
+    instance.attachMedia(video)
   }
   catch (err) {
-    hint.value = err instanceof Error ? err.message : 'HLS 初始化失败'
+    if (seq !== hlsSeq) return
+    playError.value = err instanceof Error ? err.message : 'HLS 初始化失败'
   }
 }
 
-watch(() => current.value?.url, async (url) => {
+// 换片**或切 tab** 都要重建：离开网盘 tab 时 <video> 会卸载，hls.js 继续下载/发声没意义；
+// 切回来时是新 DOM 节点，必须重新 attachMedia，否则黑屏。
+watch([() => current.value?.url, tab], async () => {
   destroyHls()
-  if (!url || current.value?.kind !== 'hls') return
+  playError.value = ''
+  if (tab.value !== 'drive' || current.value?.kind !== 'hls' || !current.value?.url) return
   await nextTick()
-  await attachHls(url)
+  await attachHls(current.value.url)
 })
 
 function onDrivePlay(payload: { label: string, url: string, resumeKey: string, kind: 'file' | 'hls' }) {
   flushResume()
+  playError.value = ''
   resumeKey = payload.resumeKey
   current.value = { label: payload.label, url: payload.url, kind: payload.kind }
 }
@@ -315,8 +352,9 @@ onUnmounted(() => {
       </div>
       <div v-if="hint" class="local-hint">{{ hint }}</div>
       <div v-if="current" class="local-player">
-        <video ref="videoEl" :src="videoSrc" controls autoplay class="local-video" @timeupdate="onVideoTimeUpdate" @loadedmetadata="onVideoLoadedMetadata" />
+        <video ref="videoEl" :src="videoSrc" controls autoplay class="local-video" @timeupdate="onVideoTimeUpdate" @loadedmetadata="onVideoLoadedMetadata" @error="onVideoError" />
         <div class="local-now">{{ current.label }}</div>
+        <div v-if="playError" class="local-hint local-play-error">{{ playError }}</div>
       </div>
       <section v-if="files.length > 1" class="local-list-section">
         <h3 class="local-list-title">{{ folder ? '文件夹内的视频' : '文件' }}（{{ files.length }}）</h3>
@@ -386,8 +424,9 @@ onUnmounted(() => {
             <n-empty v-if="!davEntries.length && !davLoading" description="空目录" size="small" class="local-empty" />
           </div>
           <div v-if="current" class="local-player">
-            <video ref="videoEl" :src="videoSrc" controls autoplay class="local-video" @timeupdate="onVideoTimeUpdate" @loadedmetadata="onVideoLoadedMetadata" />
+            <video ref="videoEl" :src="videoSrc" controls autoplay class="local-video" @timeupdate="onVideoTimeUpdate" @loadedmetadata="onVideoLoadedMetadata" @error="onVideoError" />
             <div class="local-now">{{ current.label }}</div>
+        <div v-if="playError" class="local-hint local-play-error">{{ playError }}</div>
           </div>
           <div class="set-hint">仅直接播放浏览器可解码的格式（mp4/webm 等）；mkv 能否播放取决于编码。需转码的文件后续版本支持。</div>
         </template>
@@ -398,8 +437,9 @@ onUnmounted(() => {
     <!-- ═══ 网盘文件 tab ═══ -->
     <template v-else>
       <section v-if="current" class="local-player">
-        <video ref="videoEl" :src="videoSrc" controls autoplay class="local-video" @timeupdate="onVideoTimeUpdate" @loadedmetadata="onVideoLoadedMetadata" />
+        <video ref="videoEl" :src="videoSrc" controls autoplay class="local-video" @timeupdate="onVideoTimeUpdate" @loadedmetadata="onVideoLoadedMetadata" @error="onVideoError" />
         <div class="local-now">{{ current.label }}</div>
+        <div v-if="playError" class="local-hint local-play-error">{{ playError }}</div>
       </section>
       <DriveTab @play="onDrivePlay" />
     </template>

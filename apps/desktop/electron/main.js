@@ -533,13 +533,17 @@ ipcMain.handle('zplayer:webdav-config:set', async (_event, config) => {
 
 // ========== IPC：网盘文件源（账号存储 + 带凭据的媒体代理） ==========
 // 新功能走 preload 具名桥（listDriveAccounts 等），不进 legacy 通用 invoke 白名单。
-// 账号凭据用 safeStorage 加密落盘（同 2.4.4 的 webdav/github 先例），文件编码：
-//   enc:<base64> = safeStorage 加密；raw:<json> = 无 keyring 平台降级明文。
+// 账号凭据用 safeStorage 加密落盘（同 2.4.4 的 webdav/github 先例）。
+// 没有可用密钥链时**拒绝保存**（抛错让 UI 提示），绝不降级明文——Cookie 等同于账号密码。
+// 读取仍认早期开发版的 raw: 前缀，下次保存会改写成 enc:。
 const driveAccountStore = createDriveAccountStore({
   file: path.join(app.getPath('userData'), 'drive-accounts.json'),
-  pack: list => safeStorage?.isEncryptionAvailable?.()
-    ? `enc:${safeStorage.encryptString(JSON.stringify(list)).toString('base64')}`
-    : `raw:${JSON.stringify(list)}`,
+  pack: (list) => {
+    if (!safeStorage?.isEncryptionAvailable?.()) {
+      throw new Error('系统密钥链不可用，已拒绝明文保存网盘账号')
+    }
+    return `enc:${safeStorage.encryptString(JSON.stringify(list)).toString('base64')}`
+  },
   unpack: (text) => {
     if (text.startsWith('enc:')) return JSON.parse(safeStorage.decryptString(Buffer.from(text.slice(4), 'base64')))
     if (text.startsWith('raw:')) return JSON.parse(text.slice(4))
@@ -547,14 +551,10 @@ const driveAccountStore = createDriveAccountStore({
   },
 })
 
+// 不吞错：list 失败（文件损坏 / 解密失败）必须让 UI 看到，否则用户以为账号没了，
+// 下一次保存会把原文件覆盖成只剩新账号。
 ipcMain.handle('zplayer-drive:accounts:list', async () => {
-  try {
-    return await driveAccountStore.list()
-  }
-  catch (err) {
-    console.error('[drive] list accounts failed:', err?.message)
-    return []
-  }
+  return driveAccountStore.list()
 })
 
 ipcMain.handle('zplayer-drive:accounts:save', async (_e, account) => {
