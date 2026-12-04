@@ -1,0 +1,44 @@
+// 文件名解析与 sidecar 选择：媒体墙取图的第一级判据。
+import { describe, expect, it } from 'vitest'
+import { isThumbableVideo, parseMediaName, pickSidecarImage } from './dav-media'
+
+const entry = (name: string, isDir = false) => ({
+  href: `/${name}`, name, isDir,
+}) as any
+
+describe('parseMediaName', () => {
+  it('电影：年份后全部截断', () => {
+    expect(parseMediaName('Interstellar.2014.2160p.BluRay.x265.mkv'))
+      .toEqual({ title: 'Interstellar', year: '2014' })
+  })
+  it('剧集：SxxExx 与质量标签不算片名', () => {
+    expect(parseMediaName('怪奇物语.S01E03.1080p.WEB-DL.mp4'))
+      .toEqual({ title: '怪奇物语' })
+  })
+  it('中文名 + 年份 + 国语中字', () => {
+    expect(parseMediaName('让子弹飞 2010 国语中字.mp4'))
+      .toEqual({ title: '让子弹飞', year: '2010' })
+  })
+  it('无年份：整名作片名', () => {
+    expect(parseMediaName('家庭录像.mp4')).toEqual({ title: '家庭录像' })
+  })
+})
+
+describe('sidecar', () => {
+  it('同名图片优先（大小写不敏感）', () => {
+    expect(pickSidecarImage('A.mp4', [entry('a.jpg'), entry('poster.jpg')])?.name).toBe('a.jpg')
+  })
+  it('跳过目录项；同名图缺失时按 poster→folder→cover 顺序', () => {
+    const dir = { href: '/A.jpg/', name: 'A.jpg', isDir: true } as any
+    expect(pickSidecarImage('A.mp4', [dir])).toBeNull()
+    expect(pickSidecarImage('A.mp4', [entry('cover.webp'), entry('folder.png')])?.name).toBe('folder.png')
+  })
+})
+
+describe('isThumbableVideo', () => {
+  it('只放行 <video> 能解码的格式', () => {
+    expect(isThumbableVideo('A.MP4')).toBe(true)
+    expect(isThumbableVideo('A.mkv')).toBe(false)
+    expect(isThumbableVideo('A.avi')).toBe(false)
+  })
+})
