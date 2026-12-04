@@ -43,8 +43,8 @@ it('子目录带尾斜杠 404 时，去掉斜杠重试一次', async () => {
 
   const entries = await listWebDAVDir({ ...CONFIG, remotePath: '/TV' })
 
-  // 目录自身被跳过，只剩里面的文件；文件名不带尾斜杠
-  expect(entries.map(e => e.href)).toEqual(['/a.mp4'])
+  // 目录自身被跳过，只剩里面的文件；href 相对账号 URL（含所在目录），文件名不带尾斜杠
+  expect(entries.map(e => e.href)).toEqual(['/TV/a.mp4'])
   const urls = fake.legacy.invokeLog.filter(l => l.channel === 'zplayer:fetch').map(l => (l.data as any).url)
   expect(urls).toEqual(['http://192.168.1.10:5005/TV/', 'http://192.168.1.10:5005/TV'])
 })
@@ -58,7 +58,39 @@ it('去尾斜杠重试后，目录自身 href 无尾斜杠时仍被跳过', asyn
   fake.legacy.respond('zplayer:fetch', (data: any) =>
     data.url.endsWith('/TV/') ? { statusCode: 404, data: '' } : { statusCode: 207, data: xmlNoSlash })
   const entries = await listWebDAVDir({ ...CONFIG, remotePath: '/TV' })
-  expect(entries.map(e => e.href)).toEqual(['/a.mp4']) // 自身被跳过
+  expect(entries.map(e => e.href)).toEqual(['/TV/a.mp4']) // 自身被跳过
+})
+
+it('账号地址自带路径（坚果云 /dav/）时剥掉前缀，一级目录不会拼成 /dav/dav', async () => {
+  const xmlUnderDav = `<?xml version="1.0"?>
+<D:multistatus xmlns:D="DAV:">
+  <D:response><D:href>/dav/TV/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>
+  <D:response><D:href>/dav/TV/a.mp4</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>1</D:getcontentlength></D:prop></D:propstat></D:response>
+</D:multistatus>`
+  fake.legacy.respond('zplayer:fetch', () => ({ statusCode: 207, data: xmlUnderDav }))
+
+  const entries = await listWebDAVDir({ ...CONFIG, url: 'https://dav.jianguoyun.com/dav/' })
+
+  // href 相对账号 URL：/dav/TV/ → /TV/，下一个 PROPFIND 才会打到 /dav/TV/ 而不是 /dav/dav/TV/
+  expect(entries.map(e => e.href)).toEqual(['/TV/', '/TV/a.mp4'])
+})
+
+it('服务端回相对 href 时按响应 URL 解析，重定向到 /dav/ 也不丢集合前缀', async () => {
+  const xmlRelative = `<?xml version="1.0"?>
+<D:multistatus xmlns:D="DAV:">
+  <D:response><D:href>download/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>
+  <D:response><D:href>download/a.mp4</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>1</D:getcontentlength></D:prop></D:propstat></D:response>
+</D:multistatus>`
+  fake.legacy.respond('zplayer:fetch', () => ({
+    statusCode: 207,
+    data: xmlRelative,
+    finalUrl: 'http://192.168.1.10:5005/dav/',
+  }))
+
+  const entries = await listWebDAVDir(CONFIG)
+
+  // 相对 href 解析为 /dav/download/…：不解析会变成 /download（PROPFIND 404 的真因）
+  expect(entries.map(e => e.href)).toEqual(['/dav/download/', '/dav/download/a.mp4'])
 })
 
 it('401 直接给出认证失败文案，且不重试', async () => {

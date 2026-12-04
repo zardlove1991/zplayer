@@ -33,6 +33,8 @@ interface RawResponse {
   /** 条件请求用：服务端 ETag / Date 响应头（主进程或 fetch 透传，可能为 null） */
   etag?: string | null
   date?: string | null
+  /** 重定向后的最终 URL（列目录解析相对 href 用；老版本主进程可能不返回） */
+  finalUrl?: string | null
 }
 
 /**
@@ -93,6 +95,7 @@ async function webdavRequest(opts: {
       data,
       etag: resp.headers.get('etag'),
       date: resp.headers.get('date'),
+      finalUrl: resp.url,
     }
   }
   finally {
@@ -307,6 +310,7 @@ export async function listWebDAVDir(config: WebDAVConfig, dirPath = ''): Promise
     timeout: 15000,
   }
   let res = await webdavRequest({ url: requestUrl, ...reqOpts })
+  let usedUrl = requestUrl
   // 部分 NAS（实测极空间）对集合路径末尾斜杠敏感：带斜杠 404、不带才认。
   // 只在子目录 404 时换一种写法重试一次，根目录不折腾。
   if (res.statusCode === 404) {
@@ -314,6 +318,7 @@ export async function listWebDAVDir(config: WebDAVConfig, dirPath = ''): Promise
     try { pathname = new URL(requestUrl).pathname } catch { /* 忽略 */ }
     const alt = requestUrl.replace(/\/+$/, '')
     if (pathname && pathname !== '/' && alt !== requestUrl) {
+      usedUrl = alt
       res = await webdavRequest({ url: alt, ...reqOpts })
     }
   }
@@ -329,23 +334,30 @@ export async function listWebDAVDir(config: WebDAVConfig, dirPath = ''): Promise
 
   const doc = new DOMParser().parseFromString(xml, 'text/xml')
   const norm = (s: string) => s.replace(/\/+$/, '') // 不同服务器回带/不带尾斜杠，比较前统一去掉
-  const baseDirHref = decodeHref(`${config.remotePath}${dirPath}`.replace(/\/+$/, '') + '/')
+  // href 可能是绝对 URL / 服务器绝对路径 / 相对路径（RFC 4918 都允许），统一按
+  // 「服务端实际响应的 URL」解析（重定向后以 finalUrl 为准），再剥掉账号 URL 自带的
+  // 路径前缀：条目 href 一律相对账号 URL，调用方直接拿去拼下一层。
+  // 之前把 href 直接当账号相对路径用，导致两种「根目录能列、点进去 404」：
+  //   a) 账号地址自带路径（坚果云 /dav/）时一级目录被拼成 /dav/dav/…
+  //   b) 服务端回相对 href（download/）时集合前缀丢失，PROPFIND 打到 /download
+  const resolveBase = res.finalUrl || usedUrl
+  const selfPath = pathnameOf(resolveBase)
+  const accountPath = pathnameOf(config.url)
   const responses = [...doc.getElementsByTagName('*')].filter(el => el.localName === 'response')
   const entries: WebDAVDirEntry[] = []
   for (const r of responses) {
     const hrefEl = [...r.children].find(c => c.localName === 'href')
     if (!hrefEl) continue
     const rawHref = hrefEl.textContent ?? ''
-    const decoded = hrefToPath(rawHref)
-    // 跳过目录本身（Depth:1 会回含自身）；无尾斜杠写法也要跳过，否则目录被列成子项导致无限嵌套
-    if (baseDirHref && (norm(decoded) === norm(baseDirHref) || norm(decoded) === norm(`/${baseDirHref.replace(/^\/+/, '')}`))) continue
+    const decoded = hrefToPath(rawHref, resolveBase)
+    // 跳过目录本身（Depth:1 会回含自身）；按实际响应 URL 比较，无尾斜杠/重定向写法都归一
+    if (selfPath && norm(decoded) === norm(selfPath)) continue
     const isDir = [...r.getElementsByTagName('*')].some(el => el.localName === 'collection')
     const displayName = [...r.getElementsByTagName('*')].find(el => el.localName === 'displayname')?.textContent ?? ''
     const sizeEl = [...r.getElementsByTagName('*')].find(el => el.localName === 'getcontentlength')
-    // 相对路径（去掉 remotePath 前缀）；目录补尾 /
+    // 相对账号 URL 的路径；目录补尾 /
     let rel = decoded.startsWith('/') ? decoded : `/${decoded}`
-    const prefix = `/${String(config.remotePath ?? '').replace(/^\/+|\/+$/g, '')}`
-    if (prefix !== '/' && rel.startsWith(prefix)) rel = rel.slice(prefix.length) || '/'
+    rel = stripAccountPath(rel, accountPath)
     const name = (displayName && displayName.trim()) || rel.split('/').filter(Boolean).pop() || decoded
     entries.push({
       // 只有目录补尾斜杠；文件补了会让「是否目录」的判断和播放路径都变味
@@ -366,16 +378,36 @@ function decodeHref(href: string): string {
   }
 }
 
+/** URL 的 pathname（百分号解码）；解析失败返回空串 */
+function pathnameOf(url: string): string {
+  try { return decodeHref(new URL(url).pathname) } catch { return '' }
+}
+
 /**
- * 服务端 href 归一：有的 NAS 回绝对 URL（http://host:5005/TV/）或带 query，
- * 直接拼进下一个 PROPFIND 会变成 http://host/http://... → 404。
- * 统一剥成 pathname、去掉 query/hash，再做百分号解码。
+ * 剥掉账号 URL 自带的路径前缀，让条目 href 统一相对账号 URL。
+ * 有边界检查：前缀 /dav 不能误伤 /davos。
  */
-function hrefToPath(raw: string): string {
+function stripAccountPath(path: string, accountPath: string): string {
+  const prefix = accountPath.replace(/\/+$/, '')
+  if (!prefix || prefix === '/') return path
+  if (path === prefix) return '/'
+  if (path.startsWith(`${prefix}/`)) return path.slice(prefix.length) || '/'
+  return path
+}
+
+/**
+ * 服务端 href 归一：绝对 URL / 服务器绝对路径 / 相对路径都可能出现，
+ * 一律按「实际响应 URL」解析成 pathname，再去掉 query/hash、百分号解码。
+ * 绝对 URL 直接取 pathname；相对 href 必须按响应 URL 解析（否则集合前缀丢失 → 404）。
+ */
+function hrefToPath(raw: string, resolveBase: string): string {
   let href = raw.trim()
-  if (/^[a-z][a-z\d+.-]*:\/\//i.test(href)) {
-    try { href = new URL(href).pathname } catch { /* 保持原样 */ }
+  try {
+    href = /^[a-z][a-z\d+.-]*:\/\//i.test(href)
+      ? new URL(href).pathname
+      : new URL(href, resolveBase).pathname
   }
+  catch { /* 解析失败保持原样 */ }
   href = href.split(/[?#]/)[0]
   return decodeHref(href)
 }

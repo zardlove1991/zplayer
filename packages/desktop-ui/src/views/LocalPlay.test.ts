@@ -232,6 +232,45 @@ describe('LocalPlay WebDAV 账号表单', () => {
     expect(wrapper.findAll('.lp-account')).toHaveLength(1)
     expect(fake.legacy.invokeLog).toContainEqual({ channel: 'zplayer:webdav-media:remove', data: 'acc1' })
   })
+
+  it('点进二级目录不丢父路径：PROPFIND 打 /dav/download/ 而不是 /download/', async () => {
+    const entryXml = (href: string) => `<?xml version="1.0"?>
+<D:multistatus xmlns:D="DAV:">
+  <D:response><D:href>${href}</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>
+</D:multistatus>`
+    fake.legacy.respond('zplayer:webdav-media:register', () => ({ ok: true, accId: 'acc1', port: 1234, token: 'tok' }))
+    // 服务端 href 用服务器绝对路径：根目录回 /dav/，/dav 回 /dav/download/
+    fake.legacy.respond('zplayer:fetch', (data: any) => {
+      const pathname = new URL(String(data.url)).pathname
+      if (pathname === '/dav/download' || pathname === '/dav/download/') return { statusCode: 207, data: entryXml('/dav/download/') }
+      if (pathname === '/dav' || pathname === '/dav/') return { statusCode: 207, data: entryXml('/dav/download/') }
+      return { statusCode: 207, data: entryXml('/dav/') }
+    })
+
+    const wrapper = mountPage()
+    await clickTab(wrapper, 'WebDAV 网盘')
+    await wrapper.find('button[title="添加账号"]').trigger('click')
+    wrapper.findComponent(NSelect).vm.$emit('update:value', 'custom')
+    await nextTick()
+    await wrapper.find('input[placeholder="https://…"]').setValue('http://192.168.1.10:5005')
+    await wrapper.find('input[autocomplete="username"]').setValue('u')
+    await wrapper.find('input[autocomplete="current-password"]').setValue('p')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    // 根目录 → dav → download：第二跳必须带上第一跳的父路径
+    await wrapper.findAll('.lp-browser .lp-row')[0]!.trigger('click')
+    await flushPromises()
+    await wrapper.findAll('.lp-browser .lp-row')[0]!.trigger('click')
+    await flushPromises()
+
+    const urls = fake.legacy.invokeLog
+      .filter(l => l.channel === 'zplayer:fetch')
+      .map(l => String((l.data as any).url))
+    expect(urls).toContain('http://192.168.1.10:5005/dav/download/')
+    expect(urls.some(u => u === 'http://192.168.1.10:5005/download/')).toBe(false)
+    expect(wrapper.text()).not.toContain('目录读取失败')
+  })
 })
 
 const PROPFIND_XML = `<?xml version="1.0"?>

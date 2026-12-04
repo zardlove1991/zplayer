@@ -355,7 +355,8 @@ async function handleIpcFetch(_event, opts) {
     const buffer = Buffer.from(await resp.arrayBuffer())
     const data = decodeIpcFetchBody(buffer, contentType)
     // etag/date 透传给渲染层：WebDAV 条件请求（If-None-Match → 304 省下载流量）用
-    return { statusCode: resp.status, data, etag: resp.headers.get('etag'), date: resp.headers.get('date') }
+    // finalUrl：重定向后的最终地址，WebDAV 列目录要按它解析相对 href（集合可能被 301 到 /dav/）
+    return { statusCode: resp.status, data, etag: resp.headers.get('etag'), date: resp.headers.get('date'), finalUrl: resp.url }
   } catch (e) {
     const msg = e?.name === 'AbortError' ? 'Request timeout' : (e?.message || 'Request failed')
     console.error(`[ipc-fetch] ERROR ${method} ${url.substring(0, 100)}: ${msg}`)

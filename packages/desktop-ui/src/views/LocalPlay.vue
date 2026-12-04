@@ -385,7 +385,9 @@ async function browseDav(path: string) {
       if (reg.token) acc.token = reg.token
     }
     davPath.value = path
-    const config: WebDAVConfig = { url: acc.url, username: acc.username, password: acc.password, remotePath: joinDavRemote(acc.remotePath ?? '/', path) }
+    // 条目 href 已归一为「相对账号 URL」；只有根目录需要把账号配置的远程子目录拼回来
+    const remotePath = path === '/' ? joinDavRemote(acc.remotePath ?? '/', '/') : path
+    const config: WebDAVConfig = { url: acc.url, username: acc.username, password: acc.password, remotePath }
     davEntries.value = await listWebDAVDir(config)
     acc.connected = true
     acc.authFailed = false
@@ -436,8 +438,8 @@ function playDav(entry: WebDAVDirEntry) {
   flushResume() // 上一条视频节流窗口内的尾巴落盘
   playError.value = ''
   currentLocal.value = null
-  const remote = (acc.remotePath ?? '/').replace(/\/+$/, '')
-  const full = `${remote}${entry.href.replace(/\/+$/, '')}`
+  // 条目 href 已相对账号 URL（含账号远程子目录），不能再拼 acc.remotePath，否则路径重复
+  const full = entry.href.replace(/\/+$/, '')
   resumeKey = `dav:${acc.accId}:${full}`
   current.value = { label: `${acc.name || acc.url} · ${entry.name}`, url: `http://127.0.0.1:${acc.port}/dav?token=${acc.token}&acc=${acc.accId}&path=${encodeURIComponent(full)}`, source: 'webdav' }
 }
