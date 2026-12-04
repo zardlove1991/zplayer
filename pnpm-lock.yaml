@@ -29,6 +29,7 @@ overrides:
   '@intlify/core-base@>=9.1.0 <9.1.11': 9.1.11
   '@intlify/message-resolver@>=9.1.0 <9.1.11': 9.1.11
   vite@6: '>=6.4.3'
+  nopt@>=10: 9.0.0
 
 patchedDependencies:
   '@dcloudio/uni-h5-vue@3.0.0-4060620250520001':
@@ -72,7 +73,7 @@ importers:
         version: 5.5.4
       vitest:
         specifier: 'catalog:'
-        version: 2.1.9(@types/node@22.20.1)(happy-dom@21.0.4(bufferutil@4.1.0)(utf-8-validate@6.0.6))(jsdom@16.7.0(bufferutil@4.1.0)(utf-8-validate@6.0.6))(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@21.0.4(bufferutil@4.1.0))(jsdom@16.7.0(bufferutil@4.1.0))(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
 
   apps/desktop:
     dependencies:
@@ -321,7 +322,7 @@ importers:
         version: 6.4.3(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)(tsx@4.23.5)(yaml@2.9.0)
       vitest:
         specifier: 'catalog:'
-        version: 2.1.9(@types/node@22.20.1)(happy-dom@21.0.4(bufferutil@4.1.0)(utf-8-validate@6.0.6))(jsdom@16.7.0(bufferutil@4.1.0)(utf-8-validate@6.0.6))(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@21.0.4(bufferutil@4.1.0))(jsdom@16.7.0(bufferutil@4.1.0))(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
       vue-tsc:
         specifier: 'catalog:'
         version: 2.2.12(typescript@5.5.4)
@@ -641,10 +642,10 @@ importers:
         version: 1.5.6
       '@vitejs/plugin-vue':
         specifier: ^5.2.1
-        version: 5.2.4(vite@5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0))(vue@3.5.40(typescript@5.5.4))
+        version: 5.2.4(vite@6.4.3(@types/node@26.1.2)(jiti@2.7.0)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)(tsx@4.23.5)(yaml@2.9.0))(vue@3.5.40(typescript@5.5.4))
       '@vitejs/plugin-vue-jsx':
         specifier: ^4.1.1
-        version: 4.2.0(vite@5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0))(vue@3.5.40(typescript@5.5.4))
+        version: 4.2.0(vite@6.4.3(@types/node@26.1.2)(jiti@2.7.0)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)(tsx@4.23.5)(yaml@2.9.0))(vue@3.5.40(typescript@5.5.4))
       '@vue/test-utils':
         specifier: ^2.5.1
         version: 2.5.1(@vue/compiler-dom@3.5.40)(@vue/server-renderer@3.5.40)(vue@3.5.40(typescript@5.5.4))
@@ -4016,10 +4017,6 @@ packages:
     resolution: {integrity: sha512-a1wflyaL0tHtJSmLSOVybYhy22vRih4eduhhrkcjgrWGnRfrZtovJ2FRjxuTtkkj47O/baf0R86QU5OuYpz8fA==}
     engines: {node: ^20.17.0 || >=22.9.0}
 
-  abbrev@5.0.0:
-    resolution: {integrity: sha512-/XrFJgzQQQHpti1raDJC6m4ws6aNktmjBlhk8Fdlk7LwCEuDoieEJJY9OFHjfiFJFFRM2tK+Ky/IsfbbmlMu1w==}
-    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
-
   abort-controller@3.0.0:
     resolution: {integrity: sha512-h8lQ8tacZYnR3vNQTgibj+tODHI5/+l06Au2Pcriv/Gmet0eaj4TwWH41sO9wnHDiQsEj19q0drzdWdeAHtweg==}
     engines: {node: '>=6.5'}
@@ -5511,7 +5508,6 @@ packages:
   eslint@9.39.5:
     resolution: {integrity: sha512-DgZS62aPLXKlnxILS/AYCoRvHaZeXceIzlXPkkGGzJWSow1aEk0lbTlxUSlyjC8jcaKxAdOnTDz+o1JFSBsyjw==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
-    deprecated: This version is no longer supported. Please see https://eslint.org/version-support for other options.
     hasBin: true
     peerDependencies:
       jiti: '*'
@@ -7255,11 +7251,6 @@ packages:
   node-releases@2.0.51:
     resolution: {integrity: sha512-wRNIrw4DmVLKQlbgOMdkMx27Wrpzes2hh5Jtbi2bjPd+4wJstWIqP5A+lscnqbm0xxmT5Bpg8Lec5ItEBwx6BQ==}
     engines: {node: '>=18'}
-
-  nopt@10.0.1:
-    resolution: {integrity: sha512-df3sBr/6ax9hSGuC3CspvLlbnX8cP5L5nZwXF8cGN8l0zSWR6BvzmQ6jPUKjvo6+/xdpkNvEcucBNUdBeeV13g==}
-    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
-    hasBin: true
 
   nopt@9.0.0:
     resolution: {integrity: sha512-Zhq3a+yFKrYwSBluL4H9XP3m3y5uvQkB/09CwDruCiRmR/UJYnn9W4R48ry0uGC70aeTPKLynBtscP9efFFcPw==}
@@ -13091,17 +13082,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@vitejs/plugin-vue-jsx@4.2.0(vite@5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0))(vue@3.5.40(typescript@5.5.4))':
-    dependencies:
-      '@babel/core': 7.29.7
-      '@babel/plugin-transform-typescript': 7.29.7(@babel/core@7.29.7)
-      '@rolldown/pluginutils': 1.0.1
-      '@vue/babel-plugin-jsx': 1.5.0(@babel/core@7.29.7)
-      vite: 5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
-      vue: 3.5.40(typescript@5.5.4)
-    transitivePeerDependencies:
-      - supports-color
-
   '@vitejs/plugin-vue-jsx@4.2.0(vite@6.4.3(@types/node@26.1.2)(jiti@2.7.0)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)(tsx@4.23.5)(yaml@2.9.0))(vue@3.5.40(typescript@5.5.4))':
     dependencies:
       '@babel/core': 7.29.7
@@ -13114,11 +13094,6 @@ snapshots:
       - supports-color
 
   '@vitejs/plugin-vue@5.1.0(vite@5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0))(vue@3.5.40(typescript@5.5.4))':
-    dependencies:
-      vite: 5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
-      vue: 3.5.40(typescript@5.5.4)
-
-  '@vitejs/plugin-vue@5.2.4(vite@5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0))(vue@3.5.40(typescript@5.5.4))':
     dependencies:
       vite: 5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
       vue: 3.5.40(typescript@5.5.4)
@@ -13458,8 +13433,6 @@ snapshots:
   abab@2.0.6: {}
 
   abbrev@4.0.0: {}
-
-  abbrev@5.0.0: {}
 
   abort-controller@3.0.0:
     dependencies:
@@ -16638,7 +16611,7 @@ snapshots:
       editorconfig: 3.0.2
       glob: 13.0.7
       js-cookie: 3.0.8
-      nopt: 10.0.1
+      nopt: 9.0.0
 
   js-cookie@3.0.8: {}
 
@@ -17563,10 +17536,6 @@ snapshots:
   node-int64@0.4.0: {}
 
   node-releases@2.0.51: {}
-
-  nopt@10.0.1:
-    dependencies:
-      abbrev: 5.0.0
 
   nopt@9.0.0:
     dependencies:
@@ -19546,7 +19515,7 @@ snapshots:
     optionalDependencies:
       vite: 5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
 
-  vitest@2.1.9(@types/node@22.20.1)(happy-dom@21.0.4(bufferutil@4.1.0)(utf-8-validate@6.0.6))(jsdom@16.7.0(bufferutil@4.1.0)(utf-8-validate@6.0.6))(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0):
+  vitest@2.1.9(@types/node@22.20.1)(happy-dom@21.0.4(bufferutil@4.1.0))(jsdom@16.7.0(bufferutil@4.1.0))(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0):
     dependencies:
       '@vitest/expect': 2.1.9
       '@vitest/mocker': 2.1.9(vite@5.4.21(@types/node@22.20.1)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0))
