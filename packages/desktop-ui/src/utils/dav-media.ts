@@ -45,7 +45,10 @@ export function parseMediaName(filename: string): { title: string, year?: string
   if (episodeAt > 0) text = text.slice(0, episodeAt).trim()
 
   let year: string | undefined
-  const yearMatch = text.match(YEAR_RE)
+  // 取最后一个独立年份：片名本身可能含年份（Blade Runner 2049 / 1917 / 2012），
+  // 第一个年份往往属于片名，最后一个才是上映年份。
+  const yearMatches = [...text.matchAll(new RegExp(YEAR_RE.source, 'gi'))]
+  const yearMatch = yearMatches[yearMatches.length - 1]
   if (yearMatch && yearMatch.index !== undefined) {
     year = yearMatch[2]
     // yearMatch.index 指向分隔符（或 0）；片名截到分隔符之前
@@ -74,10 +77,11 @@ export function pickSidecarImage(videoName: string, siblings: WebDAVDirEntry[]):
   const title = parseMediaName(videoName).title.toLowerCase()
   const images = siblings.filter(e => !e.isDir && IMAGE_EXTENSIONS.has(extensionOf(e.name)))
   const byStem = (want: string) => images.find(e => stemOf(e.name).toLowerCase() === want)
-  // 图片基名是视频基名的前缀（以 .- _ 空格 等分隔符断开），视为同一片的封面
-  const byPrefix = images.find((e) => {
-    const s = stemOf(e.name).toLowerCase()
-    return s.length > 0 && ['.', ' ', '-', '_'].some(sep => stem.startsWith(`${s}${sep}`))
-  })
-  return byStem(stem) ?? byStem(title) ?? byPrefix ?? byStem('poster') ?? byStem('folder') ?? byStem('cover') ?? null
+  // 图片基名是视频基名的前缀（以 .- _ 空格 等分隔符断开），视为同一片的封面。
+  // 取最长前缀：Show.S01E01.jpg 优先于 Show.jpg，Matrix.Reloaded 优先于 Matrix。
+  const prefixMatch = images
+    .map(e => ({ entry: e, base: stemOf(e.name).toLowerCase() }))
+    .filter(({ base }) => base.length > 0 && ['.', ' ', '-', '_'].some(sep => stem.startsWith(`${base}${sep}`)))
+    .sort((a, b) => b.base.length - a.base.length)[0]?.entry
+  return byStem(stem) ?? prefixMatch ?? byStem(title) ?? byStem('poster') ?? byStem('folder') ?? byStem('cover') ?? null
 }

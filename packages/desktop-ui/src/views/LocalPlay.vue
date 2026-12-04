@@ -30,6 +30,7 @@ import {
   isProbeCacheFresh,
   readProbeCache,
   saveProbeCache,
+  type DavProbeCacheEntry,
 } from '@/utils/dav-content-probe'
 import { useDavMediaWall } from '@/composables/useDavMediaWall'
 import DavMediaCard from '@/components/dav/DavMediaCard.vue'
@@ -449,11 +450,26 @@ function startDavProbe(
   const dirs = entries.filter(e => e.isDir)
   if (!dirs.length) return
 
+  // 强制刷新：当前层级及其整棵子树的旧结论一并作废（含更早浏览写入的深层缓存），
+  // 否则刷新后进入子目录仍可能被 24h 的旧 none 缓存误藏。
+  if (force) {
+    const old = readProbeCache(acc.accId)
+    const kept: Record<string, DavProbeCacheEntry> = {}
+    for (const [path, entry] of Object.entries(old)) {
+      const underCurrent = dirs.some((dir) => {
+        const base = dir.href.replace(/\/+$/, '')
+        return path === base || path.startsWith(`${base}/`)
+      })
+      if (!underCurrent) kept[path] = entry
+    }
+    saveProbeCache(acc.accId, kept)
+  }
+
   const cached = readProbeCache(acc.accId)
   const hidden = new Set(davHiddenDirs.value)
   const pending: string[] = []
   for (const dir of dirs) {
-    const hit = force ? undefined : cached[dir.href]
+    const hit = cached[dir.href]
     if (hit && isProbeCacheFresh(hit)) {
       if (hit.has === false) hidden.add(dir.href)
       continue

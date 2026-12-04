@@ -7,6 +7,7 @@ import { defineComponent, nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { NSelect } from 'naive-ui'
 import { resetDesktopPlatformForTest, setDesktopPlatform } from '@/platform/current'
+import { DAV_PROBE_CACHE_KEY } from '@/utils/dav-content-probe'
 import { createFakePlatform } from '../../test/fake-platform'
 
 const { instances } = vi.hoisted(() => ({ instances: [] as any[] }))
@@ -329,6 +330,37 @@ describe('LocalPlay WebDAV 账号表单', () => {
     await wrapper.find('input[type="checkbox"]').setValue(true)
     await flushPromises()
     expect(wrapper.text()).toContain('Docs')
+  })
+
+  it('「刷新目录」清掉当前层级及子级的旧缓存', async () => {
+    const xmlRoot = `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">
+    <D:response><D:href>/TV/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>
+  </D:multistatus>`
+    const xmlTv = `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">
+    <D:response><D:href>/TV/a.mp4</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>1</D:getcontentlength></D:prop></D:propstat></D:response>
+  </D:multistatus>`
+    // 上一次浏览留下的子级缓存：/TV/ShowA 被判无视频
+    localStorage.setItem(DAV_PROBE_CACHE_KEY, JSON.stringify({
+      acc1: { '/TV/ShowA': { has: false, at: Date.now() } },
+    }))
+    fake.legacy.respond('zplayer:webdav-media:register', () => ({ ok: true, accId: 'acc1', port: 1234, token: 'tok' }))
+    fake.legacy.respond('zplayer:fetch', (data: any) => {
+      const p = new URL(String(data.url)).pathname
+      if (p.includes('/TV')) return { statusCode: 207, data: xmlTv }
+      return { statusCode: 207, data: xmlRoot }
+    })
+    const wrapper = mountPage()
+    await fillDavForm(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    await wrapper.findAll('button').find(b => b.text().includes('刷新目录'))!.trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    const cache = JSON.parse(localStorage.getItem(DAV_PROBE_CACHE_KEY) || '{}')
+    expect(cache.acc1?.['/TV/ShowA']).toBeUndefined()
   })
 })
 

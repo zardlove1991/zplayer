@@ -41,6 +41,22 @@ describe('createVideoProbe', () => {
     expect((await probe.probe(['/X'])).get('/X')).toBe('unknown')
   })
 
+  it('优先使用条目 href（displayname 与 URL 段不一致时仍能列对路径）', async () => {
+    const calls: string[] = []
+    const byHref: Record<string, any[]> = {
+      '/X': [{ href: '/X/real-dir/', name: '显示名', isDir: true }],
+      '/X/real-dir': [file('a.mkv')],
+    }
+    const probe = createVideoProbe({
+      list: async (p) => {
+        calls.push(p)
+        return byHref[p] ?? []
+      },
+    })
+    expect((await probe.probe(['/X'])).get('/X')).toBe('has')
+    expect(calls).toContain('/X/real-dir')
+  })
+
   it('单目录预算耗尽 → unknown', async () => {
     const wide: Record<string, any[]> = { '/W': Array.from({ length: 20 }, (_, i) => file(`D${i}`, true)) }
     wide['/W'].forEach((_, i) => { wide[`/W/D${i}`] = [file(`d${i}.pdf`)] })

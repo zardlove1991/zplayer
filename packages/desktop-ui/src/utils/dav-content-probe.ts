@@ -46,6 +46,17 @@ function joinPath(parent: string, name: string): string {
   return `${base}/${child}` || '/'
 }
 
+/**
+ * 子目录路径：优先用条目 href（已归一为相对账号 URL，服务器 displayname 与
+ * URL 段不一致时也正确）；href 不是父路径的绝对子路径时才退回按名字拼接。
+ */
+function childPathOf(parent: string, entry: ProbeListEntry): string {
+  const base = parent.replace(/\/+$/, '')
+  const href = entry.href.trim().replace(/\/+$/, '')
+  if (href.startsWith('/') && href !== base && (base === '' || href.startsWith(`${base}/`))) return href
+  return joinPath(parent, entry.name)
+}
+
 function hasVideo(entries: ProbeListEntry[]): boolean {
   return entries.some((entry) => {
     if (entry.isDir) return false
@@ -129,7 +140,7 @@ export function createVideoProbe(opts: VideoProbeOptions): {
             }
             for (const sub of subdirs) {
               st.open++
-              queue.push({ root: task.root, path: joinPath(task.path, sub.name), depth: nextDepth })
+              queue.push({ root: task.root, path: childPathOf(task.path, sub), depth: nextDepth })
             }
           }
           finally {
