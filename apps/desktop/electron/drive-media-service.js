@@ -16,10 +16,13 @@ import http from 'node:http'
 import https from 'node:https'
 import crypto from 'node:crypto'
 import { LOCAL_SERVICE_PORTS, bindFirstFree, createPendingEnsure } from './local-service-kit.js'
+import { isBlockedUpstreamHostname, safeTokenEqual } from './share-server.js'
 
 const PORT_WINDOW = LOCAL_SERVICE_PORTS.driveMedia
 const MAX_REDIRECTS = 3
 const UPSTREAM_TIMEOUT = 30_000
+/** 播放列表缓冲上限：防止恶意超大 m3u8 吃满内存 */
+const MAX_PLAYLIST_BYTES = 2 * 1024 * 1024
 /** 代理自身不允许被覆盖的头（由 Node / 上游语义决定） */
 const DROPPED_HEADERS = new Set(['host', 'connection', 'content-length'])
 /** 只在受信域发送的凭据头 */
@@ -29,7 +32,7 @@ const PASS_HEADERS = ['content-type', 'content-length', 'content-range', 'accept
 
 /** 可注入的状态（测试直接构造；生产用模块级单例） */
 export function createDriveMediaState() {
-  return { token: '', secret: '', accounts: new Map() }
+  return { token: '', secret: '', accounts: new Map(), guardUpstream: isBlockedUpstreamHostname }
 }
 
 /** 签名 = HMAC-SHA256(secret, accId + '\n' + url) 前 16 hex；secret 只留主进程 */
@@ -44,34 +47,38 @@ export function buildProxyUrl({ port, token, secret, accountId, upstreamUrl }) {
 }
 
 /**
- * host 是否与任一受信 host 同注册域（最后两级标签相同）。
- * 用于决定是否发送 Cookie：同域子域放行，跨域一律剥离。
+ * host 是否与任一受信 host 匹配。域名按「精确或子域后缀」判定；IP 字面量只认精确匹配，
+ * 防止最后两段启发式把 10.0.0.1 / 多段公共后缀下的无关主机误判为同域而泄露 Cookie。
  */
 export function isTrustedHost(host, trusted) {
   const target = String(host || '').toLowerCase()
   if (!target) return false
-  const tail = target.split('.').filter(Boolean).slice(-2).join('.')
+  // IP 字面量（含方括号 IPv6）不能当域名做后缀比较
+  const isIp = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(target) || target.startsWith('[') || target.includes(':')
   for (const item of trusted) {
     const candidate = String(item || '').toLowerCase()
     if (!candidate) continue
-    if (target === candidate) return true
-    if (tail && tail === candidate.split('.').filter(Boolean).slice(-2).join('.')) return true
+    if (isIp) {
+      if (target === candidate) return true // IP 只认精确
+      continue
+    }
+    if (target === candidate || target.endsWith(`.${candidate}`)) return true
   }
   return false
 }
 
 /**
- * 解析播放列表里的 URI。相对引用自身不带 query 时继承列表的 query
+ * 解析播放列表里的 URI。同源相对引用自身不带 query 时继承列表的 query
  * （WHATWG `new URL(ref, base)` 不继承 base query，见 memory: vite-proxy-whatwg-query-no-inherit）。
- * 协议相对（//host/x）与绝对 URL 不继承，避免把签名带到第三方域。
+ * 协议相对（//host/x）、反斜杠写法（\\host/x）与绝对 URL 解析到别的 origin 时不继承，
+ * 避免把签名带到第三方域。
  */
 export function resolvePlaylistUri(ref, baseUrl) {
   const abs = new URL(ref, baseUrl)
-  const isRelative = !/^[a-z][a-z0-9+.-]*:/i.test(ref) && !ref.startsWith('//')
-  if (isRelative && !ref.includes('?')) {
-    const base = new URL(baseUrl)
-    if (base.search) abs.search = base.search
-  }
+  const base = new URL(baseUrl)
+  // 用 origin 判据兜底反斜杠协议相对地址（WHATWG 把 \ 当 / 解析）
+  const isRelative = abs.origin === base.origin && !/^[a-z][a-z0-9+.-]*:/i.test(ref) && !ref.startsWith('//')
+  if (isRelative && !ref.includes('?') && base.search) abs.search = base.search
   return abs.href
 }
 
@@ -109,8 +116,8 @@ function headersForHost(account, hostname, extra) {
   return { ...headers, ...extra }
 }
 
-/** 发上游请求并跟随重定向（每跳按目标 host 重新决定是否带凭据头）。 */
-function requestUpstream(url, method, account, extraHeaders, redirectsLeft) {
+/** 发上游请求并跟随重定向（每跳按目标 host 重新决定是否带凭据头，并检查内网门禁）。 */
+function requestUpstream(url, method, account, extraHeaders, redirectsLeft, guard) {
   return new Promise((resolve, reject) => {
     let target
     try {
@@ -125,16 +132,28 @@ function requestUpstream(url, method, account, extraHeaders, redirectsLeft) {
     const upstreamReq = mod.request(target, { method, headers }, (upstream) => {
       const status = upstream.statusCode || 502
       if (status >= 300 && status < 400 && upstream.headers.location) {
+        upstream.resume() // 先消费响应体，否则 socket 挂着
         if (redirectsLeft <= 0) {
-          upstream.resume()
           reject(new Error('重定向次数过多'))
           return
         }
-        upstream.resume()
-        resolve(requestUpstream(new URL(upstream.headers.location, target).href, method, account, extraHeaders, redirectsLeft - 1))
+        let nextUrl
+        try {
+          // 畸形 Location 会在这里同步抛错，必须转成 reject，不能逃出 Promise
+          nextUrl = new URL(upstream.headers.location, target).href
+        }
+        catch (err) {
+          reject(new Error(`重定向地址无效：${err instanceof Error ? err.message : String(err)}`))
+          return
+        }
+        if (guard && guard(new URL(nextUrl).hostname)) {
+          reject(new Error('重定向目标被内网门禁拒绝'))
+          return
+        }
+        resolve(requestUpstream(nextUrl, method, account, extraHeaders, redirectsLeft - 1, guard))
         return
       }
-      resolve({ upstream, finalUrl: target.href })
+      resolve({ upstream, finalUrl: target.href, req: upstreamReq })
     })
     upstreamReq.on('error', reject)
     upstreamReq.setTimeout(UPSTREAM_TIMEOUT, () => upstreamReq.destroy(new Error('上游请求超时')))
@@ -156,7 +175,7 @@ export async function handleDriveRequest(req, res, state) {
   if (url.pathname !== '/drive') return json(404, { error: 'Not Found' })
   if (req.method !== 'GET' && req.method !== 'HEAD') return json(405, { error: 'method not allowed' })
   const gotToken = String(url.searchParams.get('token') || '')
-  if (!state.token || gotToken !== state.token) return json(403, { error: 'invalid token' })
+  if (!state.token || !safeTokenEqual(gotToken, state.token)) return json(403, { error: 'invalid token' })
 
   const accountId = String(url.searchParams.get('acc') || '')
   const account = state.accounts.get(accountId)
@@ -168,7 +187,7 @@ export async function handleDriveRequest(req, res, state) {
   }
   catch { /* 落到下面的 400 */ }
   if (!/^https?:\/\//i.test(upstreamUrl)) return json(400, { error: 'bad url' })
-  if (String(url.searchParams.get('s') || '') !== signProxyUrl(state.secret, accountId, upstreamUrl)) {
+  if (!safeTokenEqual(String(url.searchParams.get('s') || ''), signProxyUrl(state.secret, accountId, upstreamUrl))) {
     return json(403, { error: 'bad signature' })
   }
 
@@ -178,13 +197,19 @@ export async function handleDriveRequest(req, res, state) {
 
   let result
   try {
-    result = await requestUpstream(upstreamUrl, req.method === 'HEAD' ? 'HEAD' : 'GET', account, extraHeaders, MAX_REDIRECTS)
+    result = await requestUpstream(upstreamUrl, req.method === 'HEAD' ? 'HEAD' : 'GET', account, extraHeaders, MAX_REDIRECTS, state.guardUpstream)
   }
   catch (err) {
     return json(502, { error: `上游请求失败：${err instanceof Error ? err.message : String(err)}` })
   }
 
-  const { upstream, finalUrl } = result
+  const { upstream, finalUrl, req: upstreamReq } = result
+  // 客户端断开时销毁上游请求，避免连接挂到 30s 超时；正常结束时 writableEnded 为真不触发
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      try { upstreamReq.destroy() } catch { /* 已结束 */ }
+    }
+  })
   const status = upstream.statusCode || 502
   const contentType = String(upstream.headers['content-type'] || '')
 
@@ -192,21 +217,35 @@ export async function handleDriveRequest(req, res, state) {
   // 基准 URL 必须用重定向后的 finalUrl（302 到 CDN 时相对分片按 CDN 目录解析）。
   if (status === 200 && req.method !== 'HEAD' && isPlaylist(finalUrl, contentType)) {
     const chunks = []
+    let total = 0
     try {
-      for await (const chunk of upstream) chunks.push(chunk)
+      for await (const chunk of upstream) {
+        total += chunk.length
+        if (total > MAX_PLAYLIST_BYTES) {
+          upstream.destroy()
+          return json(502, { error: '播放列表过大' })
+        }
+        chunks.push(chunk)
+      }
     }
     catch (err) {
       return json(502, { error: `上游读取失败：${err instanceof Error ? err.message : String(err)}` })
     }
+    const finalHost = new URL(finalUrl).hostname
     const body = rewritePlaylist(Buffer.concat(chunks).toString('utf8'), {
       baseUrl: finalUrl,
-      toProxyUrl: abs => buildProxyUrl({
-        port: req.socket.localPort,
-        token: state.token,
-        secret: state.secret,
-        accountId,
-        upstreamUrl: abs,
-      }),
+      toProxyUrl: (abs) => {
+        // 跨 host 且命中内网门禁的 URI 原样保留，避免把播放列表里的内网地址变成可被浏览器请求的代理地址
+        const targetHost = new URL(abs).hostname
+        if (targetHost !== finalHost && state.guardUpstream && state.guardUpstream(targetHost)) return abs
+        return buildProxyUrl({
+          port: req.socket.localPort,
+          token: state.token,
+          secret: state.secret,
+          accountId,
+          upstreamUrl: abs,
+        })
+      },
     })
     const buf = Buffer.from(body, 'utf8')
     res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Content-Length': buf.length })
@@ -260,7 +299,8 @@ async function ensureService() {
 /**
  * 注册一条可播放流：账号头进内存表，返回带签名的本地代理地址。
  * headers 为 provider.resolveStream 的完整返回（含 Cookie）；只存在内存。
- * hosts 用注册直链的 host 作为受信基准，跨域的播放列表/重定向不带 Cookie。
+ * hosts 用注册直链的 host 作为受信基准，跨域的播放列表/重定向不带 Cookie；
+ * provider 可用 cookieHosts 显式声明凭据主机白名单。同一账号多条流的 hosts 累加，互不覆盖。
  */
 export async function registerDriveStream(input) {
   try {
@@ -281,7 +321,14 @@ export async function registerDriveStream(input) {
 
     await ensureService()
     const host = new URL(upstreamUrl).hostname
-    state.accounts.set(accountId, { headers, hosts: new Set([host]) })
+    // hosts 累加：同一账号注册多条流时，先注册流的受信域不能被后注册覆盖
+    const prev = state.accounts.get(accountId)
+    const hosts = new Set(prev?.hosts || [])
+    hosts.add(host)
+    for (const item of Array.isArray(input?.cookieHosts) ? input.cookieHosts : []) {
+      if (typeof item === 'string' && item.trim()) hosts.add(item.trim().toLowerCase())
+    }
+    state.accounts.set(accountId, { headers, hosts })
     return {
       ok: true,
       mediaUrl: buildProxyUrl({

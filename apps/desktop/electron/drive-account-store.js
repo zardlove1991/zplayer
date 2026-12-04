@@ -92,5 +92,10 @@ export function createDriveAccountStore({ file, pack, unpack }) {
       const list = await read()
       await write(list.filter(item => item.id !== key))
     }),
+
+    // 损坏恢复：不读旧文件，直接写空列表。用户确认后调用（UI 有确认按钮）。
+    reset: () => enqueue(async () => {
+      await write([])
+    }),
   }
 }

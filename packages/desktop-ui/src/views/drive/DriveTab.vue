@@ -3,6 +3,7 @@
 // 播放交给父组件 LocalPlay 的 <video>（HLS 由父组件挂 hls.js），这里只产出代理地址。
 // 视觉与 LocalPlay 本地/WebDAV 两栏同一套 token（深色面板 + accent 高亮）。
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useDialog } from 'naive-ui'
 import { FolderOutline, SearchOutline, VideocamOutline } from '@vicons/ionicons5'
 import { getDriveProvider } from '@zplayer/shared/drive'
 import type { DriveAccount, DriveEntry, DriveProviderId } from '@zplayer/shared/drive'
@@ -18,6 +19,7 @@ const emit = defineEmits<{
 const provider = getDriveProvider('quark')
 const platform = getDesktopPlatform()
 const bridge = platform.capabilities.drive ? platform.drive : undefined
+const dialog = useDialog()
 
 const accounts = ref<DesktopDriveAccount[]>([])
 const activeId = ref('')
@@ -27,7 +29,7 @@ const driveAccount = computed<DriveAccount | null>(() => active.value
   ? { id: active.value.id, provider: active.value.provider as DriveProviderId, name: active.value.name, credential: active.value.credential }
   : null)
 
-const { entries, stack, pathLabel, loading, error, load, enter, up } = useDriveBrowser({
+const { entries, stack, pathLabel, loading, error, truncated, load, enter, up } = useDriveBrowser({
   provider,
   account: () => driveAccount.value,
 })
@@ -35,12 +37,14 @@ const { entries, stack, pathLabel, loading, error, load, enter, up } = useDriveB
 const form = reactive({ name: '', credential: '' })
 const adding = ref(false)
 const hint = ref('')
+const corrupted = ref(false) // 账号文件损坏 / 密钥链不可用，需用户确认后重建
 const message = computed(() => hint.value || error.value)
 
 const keyword = ref('')
 const searchResults = ref<DriveEntry[]>([])
 const searching = ref(false)
-const shownEntries = computed(() => (keyword.value.trim() ? searchResults.value : entries.value))
+const searched = ref(false) // 只有真正提交搜索后才切到结果，输入过程中目录不消失
+const shownEntries = computed(() => (searched.value ? searchResults.value : entries.value))
 
 function fmtSize(size: number): string {
   if (!size) return ''
@@ -53,12 +57,27 @@ async function refreshAccounts() {
   if (!bridge) return
   try {
     accounts.value = await bridge.listAccounts()
+    corrupted.value = false
     if (!activeId.value && accounts.value.length) activeId.value = accounts.value[0].id
   }
   catch (err) {
     // 账号文件损坏 / 密钥链失效必须显式告诉用户，不能装作“还没有账号”
     accounts.value = []
+    corrupted.value = true
     hint.value = err instanceof Error ? err.message : '读取网盘账号失败'
+  }
+}
+
+async function resetAccounts() {
+  if (!bridge) return
+  const res = await bridge.resetAccounts()
+  if (res.ok) {
+    corrupted.value = false
+    hint.value = ''
+    await refreshAccounts()
+  }
+  else {
+    hint.value = res.error || '重置失败'
   }
 }
 
@@ -66,6 +85,9 @@ async function resetToRoot() {
   stack.value = [{ fileId: '0', name: '根目录' }]
   keyword.value = ''
   searchResults.value = []
+  searched.value = false
+  searching.value = false // 切账号时旧搜索的 finally 可能跳过复位（审查 F4）
+  entries.value = [] // 立刻清旧条目，避免切账号期间上一账号的行仍可点
   await load()
 }
 
@@ -106,9 +128,24 @@ async function addAccount() {
   }
 }
 
+function confirmRemove(id: string) {
+  const acc = accounts.value.find(a => a.id === id)
+  dialog.warning({
+    title: '删除账号',
+    content: `确定删除「${acc?.name || id}」吗？保存的 Cookie 将被清除，需要重新粘贴才能恢复。`,
+    positiveText: '删除',
+    negativeText: '取消',
+    onPositiveClick: () => removeAccount(id),
+  })
+}
+
 async function removeAccount(id: string) {
   if (!bridge) return
-  await bridge.removeAccount(id)
+  const res = await bridge.removeAccount(id)
+  if (!res.ok) {
+    hint.value = res.error || '删除账号失败'
+    return
+  }
   activeId.value = ''
   accounts.value = accounts.value.filter(a => a.id !== id)
   await refreshAccounts()
@@ -120,23 +157,29 @@ async function runSearch() {
   const account = driveAccount.value
   const kw = keyword.value.trim()
   if (!account || !kw) return
+  const searchAccId = account.id
   searching.value = true
   hint.value = ''
   try {
-    searchResults.value = await provider.search(account, kw, { pageSize: 100 })
+    const results = await provider.search(account, kw, { pageSize: 100 })
+    if (driveAccount.value?.id !== searchAccId) return // 切走了，丢弃旧账号结果
+    searchResults.value = results
+    searched.value = true
   }
   catch (err) {
+    if (driveAccount.value?.id !== searchAccId) return
     hint.value = err instanceof Error ? err.message : '搜索失败'
     searchResults.value = []
   }
   finally {
-    searching.value = false
+    if (driveAccount.value?.id === searchAccId) searching.value = false
   }
 }
 
 function clearSearch() {
   keyword.value = ''
   searchResults.value = []
+  searched.value = false
   hint.value = ''
 }
 
@@ -153,7 +196,12 @@ async function playEntry(entry: DriveEntry) {
   hint.value = ''
   try {
     const stream = await provider.resolveStream(account, entry.fileId)
-    const registered = await bridge.registerStream({ accountId: account.id, url: stream.url, headers: stream.headers })
+    const registered = await bridge.registerStream({
+      accountId: account.id,
+      url: stream.url,
+      headers: stream.headers,
+      cookieHosts: stream.cookieHosts,
+    })
     if (!registered.ok) {
       hint.value = registered.error
       return
@@ -217,11 +265,14 @@ onMounted(async () => {
             <span class="dt-mark">{{ a.name.slice(0, 1).toUpperCase() }}</span>
             <span class="dt-account-name">{{ a.name }}</span>
           </button>
-          <button v-if="activeId" class="dt-btn dt-btn--danger dt-btn--sm" @click="removeAccount(activeId)">删除当前</button>
+          <button v-if="activeId" class="dt-btn dt-btn--danger dt-btn--sm" @click="confirmRemove(activeId)">删除当前</button>
         </div>
       </section>
 
       <div v-if="message" class="dt-alert">{{ message }}</div>
+      <button v-if="corrupted" class="dt-btn dt-btn--danger dt-btn--sm" @click="resetAccounts">
+        清空损坏的账号文件并重新开始
+      </button>
 
       <section v-if="accounts.length" class="dt-panel dt-browser">
         <div class="dt-nav">
@@ -247,9 +298,10 @@ onMounted(async () => {
             </span>
           </button>
           <div v-if="!shownEntries.length && !loading && !searching" class="dt-empty">
-            {{ keyword ? '没有匹配的文件' : '空目录' }}
+            {{ searched ? '没有匹配的文件' : '空目录' }}
           </div>
         </div>
+        <div v-if="truncated" class="dt-hint">目录超过 100 项，仅显示前 100 项。请用搜索定位文件。</div>
         <div class="dt-hint">仅能直接播放 mp4 / webm / HLS；mkv/avi 等封装浏览器解不了，会提示下载后播放。</div>
       </section>
       <div v-else class="dt-empty dt-empty--page">添加一个网盘账号开始浏览</div>

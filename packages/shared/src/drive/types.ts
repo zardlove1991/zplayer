@@ -52,6 +52,8 @@ export interface DriveStream {
   headers: Record<string, string>
   /** 过期时间（毫秒时间戳）；未知时省略 */
   expiresAt?: number
+  /** 需要携带凭据的主机后缀白名单（如 ['quark.cn']）；缺省时代理只信任直链精确 host */
+  cookieHosts?: string[]
 }
 
 export interface DriveProvider {

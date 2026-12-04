@@ -11,14 +11,16 @@ import {
   resolvePlaylistUri,
   rewritePlaylist,
 } from './drive-media-service.js'
+import { isBlockedUpstreamHostname } from './share-server.js'
 
 const servers = []
 afterEach(async () => { await Promise.all(servers.splice(0).map(s => new Promise(r => s.close(r)))) })
 
 function listen(handler, host = '127.0.0.1') {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const srv = http.createServer(handler)
     servers.push(srv)
+    srv.on('error', reject) // 绑定失败立刻失败，不挂到超时
     // 回环临时端口：不占账本窗口，测试可并行
     srv.listen(0, host, () => resolve(srv.address().port))
   })
@@ -44,6 +46,7 @@ function makeState({ token = 'a'.repeat(32), secret = 's'.repeat(32), accounts =
   const state = createDriveMediaState()
   state.token = token
   state.secret = secret
+  state.guardUpstream = () => false // 测试用回环上游，默认关闭内网门禁
   for (const [id, value] of Object.entries(accounts)) {
     state.accounts.set(id, { headers: value.headers ?? {}, hosts: new Set(value.hosts ?? []) })
   }
@@ -66,14 +69,31 @@ describe('resolvePlaylistUri', () => {
     expect(resolvePlaylistUri('seg1.ts', base)).toBe('https://cdn.example.com/a/seg1.ts?sign=abc')
     expect(resolvePlaylistUri('https://other.example.com/s.ts', base)).toBe('https://other.example.com/s.ts')
   })
+  it('反斜杠写法的协议相对地址不继承签名', () => {
+    const base = 'https://cdn.example.com/a/index.m3u8?sign=abc'
+    expect(resolvePlaylistUri('\\\\evil.example/s.ts', base)).toBe('https://evil.example/s.ts')
+    expect(resolvePlaylistUri('/\\evil.example/x.ts', base)).toBe('https://evil.example/x.ts')
+    expect(resolvePlaylistUri('//other.example/s.ts', base)).toBe('https://other.example/s.ts')
+  })
 })
 
 describe('isTrustedHost', () => {
-  it('同 host / 同注册域放行，跨域拒绝', () => {
-    expect(isTrustedHost('cdn.quark.cn', ['download-cdn.quark.cn'])).toBe(true)
-    expect(isTrustedHost('download-cdn.quark.cn', ['download-cdn.quark.cn'])).toBe(true)
-    expect(isTrustedHost('attacker.example', ['download-cdn.quark.cn'])).toBe(false)
+  it('精确 host / 子域后缀放行，跨域拒绝', () => {
+    expect(isTrustedHost('cdn.quark.cn', ['quark.cn'])).toBe(true)
+    expect(isTrustedHost('download-cdn.quark.cn', ['quark.cn'])).toBe(true)
+    expect(isTrustedHost('quark.cn', ['quark.cn'])).toBe(true)
+    expect(isTrustedHost('attacker.example', ['quark.cn'])).toBe(false)
+    expect(isTrustedHost('dl.quark.cn', ['cdn.quark.cn'])).toBe(false)
+  })
+  it('IP 字面量只认精确匹配', () => {
+    expect(isTrustedHost('10.0.0.1', ['127.0.0.1'])).toBe(false)
+    expect(isTrustedHost('127.0.0.1', ['127.0.0.1'])).toBe(true)
+    expect(isTrustedHost('[::1]', ['127.0.0.1'])).toBe(false)
     expect(isTrustedHost('localhost', ['127.0.0.1'])).toBe(false)
+  })
+  it('多段公共后缀下的无关主机不算受信', () => {
+    expect(isTrustedHost('attacker.com.cn', ['cdn.quark.com.cn'])).toBe(false)
+    expect(isTrustedHost('evil-bucket.oss-cn-shanghai.aliyuncs.com', ['quark-bucket.oss-cn-beijing.aliyuncs.com'])).toBe(false)
   })
 })
 
@@ -182,14 +202,14 @@ describe('handleDriveRequest', () => {
   })
 
   it('播放列表指向第三方域时剥离 Cookie；同域仍保留', async () => {
-    // 第三方 server 绑 127.0.0.2（与注册域 127.0.0.1 不同 host）
+    // 第三方 server 绑 ::1（macOS lo0 只有 127.0.0.1，::1 三平台都有）
     const evilSeen = []
-    const evilPort = await listen((req, res) => { evilSeen.push(req.headers.cookie); res.writeHead(200); res.end('evil') }, '127.0.0.2')
+    const evilPort = await listen((req, res) => { evilSeen.push(req.headers.cookie); res.writeHead(200); res.end('evil') }, '::1')
     const okSeen = []
     const okPort = await listen((req, res) => { okSeen.push(req.headers.cookie); res.writeHead(200); res.end('ok') })
     const upstreamPort = await listen((_req, res) => {
       res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' })
-      res.end(`#EXTM3U\n#EXTINF:4,\nhttp://127.0.0.2:${evilPort}/evil.ts\nhttp://127.0.0.1:${okPort}/ok.ts\n`)
+      res.end(`#EXTM3U\n#EXTINF:4,\nhttp://[::1]:${evilPort}/evil.ts\nhttp://127.0.0.1:${okPort}/ok.ts\n`)
     })
     const state = makeState({ accounts: { acc1: { headers: { Cookie: 'c=1' }, hosts: ['127.0.0.1'] } } })
     const proxyPort = await listen((req, res) => handleDriveRequest(req, res, state))
@@ -201,7 +221,7 @@ describe('handleDriveRequest', () => {
       const u = new URL(m[0]).searchParams.get('u')
       return { proxy: m[0], upstream: Buffer.from(u, 'base64url').toString('utf8') }
     })
-    const evil = children.find(c => c.upstream.includes('127.0.0.2')).proxy
+    const evil = children.find(c => c.upstream.includes('[::1]')).proxy
     const ok = children.find(c => c.upstream.startsWith('http://127.0.0.1:')).proxy
 
     expect((await get(proxyPort, proxyPath(evil))).status).toBe(200)
@@ -238,13 +258,54 @@ describe('handleDriveRequest', () => {
 
   it('跟随 302 到 CDN，且每一跳都带账号头', async () => {
     const seen = []
+    const originSeen = []
     const cdnPort = await listen((req, res) => { seen.push(req.headers.cookie); res.writeHead(200, { 'content-type': 'video/mp4' }); res.end('ok') })
-    const originPort = await listen((_req, res) => { res.writeHead(302, { location: `http://127.0.0.1:${cdnPort}/real.mp4` }); res.end() })
+    const originPort = await listen((req, res) => { originSeen.push(req.headers.cookie); res.writeHead(302, { location: `http://127.0.0.1:${cdnPort}/real.mp4` }); res.end() })
     const state = makeState({ accounts: { acc1: { headers: { Cookie: 'c=1' }, hosts: ['127.0.0.1'] } } })
     const proxyPort = await listen((req, res) => handleDriveRequest(req, res, state))
     const url = urlFor(state, proxyPort, 'acc1', `http://127.0.0.1:${originPort}/v.mp4`)
 
     expect((await get(proxyPort, proxyPath(url))).status).toBe(200)
-    expect(seen[0]).toBe('c=1')
+    expect(originSeen).toEqual(['c=1']) // 第一跳也带账号头
+    expect(seen).toEqual(['c=1'])
+  })
+
+  it('畸形 302 Location → 502，不抛未捕获异常', async () => {
+    const upstreamPort = await listen((_req, res) => { res.writeHead(302, { location: 'http://[' }); res.end() })
+    const state = makeState({ accounts: { acc1: { headers: {}, hosts: ['127.0.0.1'] } } })
+    const proxyPort = await listen((req, res) => handleDriveRequest(req, res, state))
+    const url = urlFor(state, proxyPort, 'acc1', `http://127.0.0.1:${upstreamPort}/v.mp4`)
+    const res = await get(proxyPort, proxyPath(url))
+    expect(res.status).toBe(502)
+    expect(JSON.parse(res.body).error).toContain('重定向地址无效')
+  })
+
+  it('内网门禁开启时，跨 host 环回 URI 不被代理', async () => {
+    const upstreamPort = await listen((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' })
+      res.end('#EXTM3U\n#EXTINF:4,\nhttp://localhost:9/evil.ts\nseg1.ts\n')
+    })
+    const state = makeState({ accounts: { acc1: { headers: { Cookie: 'c=1' }, hosts: ['127.0.0.1'] } } })
+    state.guardUpstream = isBlockedUpstreamHostname
+    const proxyPort = await listen((req, res) => handleDriveRequest(req, res, state))
+    const url = urlFor(state, proxyPort, 'acc1', `http://127.0.0.1:${upstreamPort}/index.m3u8`)
+    const res = await get(proxyPort, proxyPath(url))
+    expect(res.status).toBe(200)
+    expect(res.body).toContain('http://localhost:9/evil.ts')
+    expect(res.body).toContain('/drive?')
+  })
+
+  it('超过 2MB 的播放列表 → 502', async () => {
+    const big = '#EXTM3U\n' + 'x'.repeat(2 * 1024 * 1024 + 1)
+    const upstreamPort = await listen((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' })
+      res.end(big)
+    })
+    const state = makeState({ accounts: { acc1: { headers: {}, hosts: ['127.0.0.1'] } } })
+    const proxyPort = await listen((req, res) => handleDriveRequest(req, res, state))
+    const url = urlFor(state, proxyPort, 'acc1', `http://127.0.0.1:${upstreamPort}/index.m3u8`)
+    const res = await get(proxyPort, proxyPath(url))
+    expect(res.status).toBe(502)
+    expect(JSON.parse(res.body).error).toContain('播放列表过大')
   })
 })

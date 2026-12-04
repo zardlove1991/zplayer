@@ -51,6 +51,14 @@ describe('useDriveBrowser', () => {
     expect(browser.loading.value).toBe(false)
   })
 
+  it('hasMore 为 true 时暴露 truncated', async () => {
+    const provider = fakeProvider({ '0': [folder] })
+    ;(provider.list as any).mockResolvedValueOnce({ entries: [folder], hasMore: true })
+    const browser = useDriveBrowser({ provider, account: () => account })
+    await browser.load()
+    expect(browser.truncated.value).toBe(true)
+  })
+
   it('未选账号时给出可读错误，不发请求', async () => {
     const provider = fakeProvider({})
     const browser = useDriveBrowser({ provider, account: () => null })

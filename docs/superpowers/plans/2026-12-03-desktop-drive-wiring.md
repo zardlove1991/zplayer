@@ -54,7 +54,7 @@
   - `removeDriveAccount(accountId: string): void`
   - `stopDriveMediaService(): void`
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 Create `apps/desktop/electron/drive-media-service.test.js`（vitest，同 `ipc-fetch-service.test.js` 风格）：
 
@@ -221,12 +221,12 @@ describe('handleDriveRequest', () => {
 })
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `pnpm --filter zplayer-desktop test -- electron/drive-media-service.test.js`
 Expected: FAIL — `Failed to resolve import "./drive-media-service.js"`.
 
-- [ ] **Step 3: 实现 `drive-media-service.js`**
+- [x] **Step 3: 实现 `drive-media-service.js`**
 
 要点（签名与测试已定，实现按下述语义）：
 
@@ -247,12 +247,12 @@ Expected: FAIL — `Failed to resolve import "./drive-media-service.js"`.
 - `registerDriveStream`：校验 `accountId` 匹配 `/^[a-z0-9-]{1,64}$/i`、`url` 是 http(s)、`headers` 是值全为 string 的普通对象且键数 ≤ 24、拒绝 `host`/`connection`/`content-length`（小写比较）；通过后 `await ensureService()`，`state.accounts.set(accountId, { headers })`，返回 `{ ok: true, mediaUrl: buildProxyUrl(...) }`。
 - `removeDriveAccount` 直接从 Map 删除；`stopDriveMediaService` 清 Map、关 server、重置 token/端口。
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `pnpm --filter zplayer-desktop test -- electron/drive-media-service.test.js`
 Expected: PASS（8 个用例）。
 
-- [ ] **Step 5: 登记端口窗口并修账本测试**
+- [x] **Step 5: 登记端口窗口并修账本测试**
 
 `local-service-kit.js` 的 `LOCAL_SERVICE_PORTS` 追加：
 
@@ -265,7 +265,7 @@ driveMedia: { start: 29090, end: 29109 }, // 网盘媒体代理（cookie 注入 
 Run: `pnpm --filter zplayer-desktop test -- electron/local-service-kit.test.js`
 Expected: PASS。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add apps/desktop/electron/drive-media-service.js apps/desktop/electron/drive-media-service.test.js apps/desktop/electron/local-service-kit.js apps/desktop/electron/local-service-kit.test.js
@@ -286,7 +286,7 @@ git commit -m "feat(desktop): 网盘媒体代理服务（cookie 注入 + Range �
   - `normalizeDriveAccount(input: unknown): { id: string, provider: string, name: string, credential: string }`（非法输入 throw `Error`，消息为中文）
   - `createDriveAccountStore(options: { file: string, pack: (list: Account[]) => string, unpack: (text: string) => Account[] }): { list(): Promise<Account[]>, save(input: unknown): Promise<Account>, remove(id: string): Promise<void> }`
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 Create `apps/desktop/electron/drive-account-store.test.js`：
 
@@ -349,24 +349,24 @@ describe('createDriveAccountStore', () => {
 })
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `pnpm --filter zplayer-desktop test -- electron/drive-account-store.test.js`
 Expected: FAIL — 模块不存在。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 - `normalizeDriveAccount`：`provider` 必须是非空 string（不在此处限定枚举，provider 列表随 shared 扩展）；`name`/`credential` trim 后非空，否则分别 throw `账号名称不能为空` / `凭据不能为空`；`id` 缺省用 `randomUUID()`，否则必须匹配 `/^[a-z0-9-]{1,64}$/i`。
 - `list()`：读文件，`unpack`，过滤非法项；文件不存在或 `unpack` 抛错 → `[]`。
 - `save()`：`list()` → 按 id 替换或前插 → 写 `pack(list)`。写入用 `写临时文件 + rename` 保证原子性；`mkdir` 递归。
 - `remove(id)`：`list()` 过滤后写回。
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `pnpm --filter zplayer-desktop test -- electron/drive-account-store.test.js`
 Expected: PASS。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/desktop/electron/drive-account-store.js apps/desktop/electron/drive-account-store.test.js
@@ -414,7 +414,7 @@ export interface DesktopDriveBridge {
 - `DesktopPlatform` 增加可选字段 `drive?: DesktopDriveBridge`；`DesktopCapabilities` 增加 `drive?: boolean`。
 - preload 具名方法：`listDriveAccounts` / `saveDriveAccount` / `removeDriveAccount` / `registerDriveStream`（直接 `ipcRenderer.invoke`，不走通用 `invoke` 白名单）。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 在 `apps/desktop/src/platform/electron.test.ts` 的 stub 里补具名方法，并追加用例：
 
@@ -441,12 +441,12 @@ it('drive 桥：账号 CRUD 与注册流走具名桥，不经 legacy invoke', as
 
 并把 `capabilities 按 preload 桥存在性探测` 用例补一行：`vi.stubGlobal('window', {})` 后 `expect(browserPlatform.capabilities.drive).toBe(false)`。
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `pnpm --filter zplayer-desktop test -- src/platform/electron.test.ts`
 Expected: FAIL — `platform.drive` 为 undefined。
 
-- [ ] **Step 3: 改契约与适配器**
+- [x] **Step 3: 改契约与适配器**
 
 - `types.ts` 按上方 Interfaces 增加类型；`DesktopPlatform` 加 `drive?: DesktopDriveBridge`；`DesktopCapabilities` 加 `drive?: boolean`。
 - `electron.ts`：`capabilities` 增加 `drive: bridgePresent`；返回对象增加：
@@ -460,12 +460,12 @@ drive: {
 },
 ```
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `pnpm --filter zplayer-desktop test -- src/platform/electron.test.ts`
 Expected: PASS。
 
-- [ ] **Step 5: 接 preload / main / 类型声明**
+- [x] **Step 5: 接 preload / main / 类型声明**
 
 - `preload.cjs` 的 `exposeInMainWorld` 对象追加四个具名方法（注释说明：新功能不走 legacy 白名单）。
 - `types/electron.d.ts` 的 `ElectronAPI` 追加对应方法声明（`registerDriveStream` 返回 `{ ok: true, mediaUrl: string } | { ok: false, error: string }`）。
@@ -490,12 +490,12 @@ const driveAccountStore = createDriveAccountStore({
   - 注册四个 `ipcMain.handle`（统一 try/catch → `{ ok: false, error }`；`remove` 同时调 `removeDriveAccount(String(id))` 清代理头表）。
   - `app.on('will-quit')` 追加 `stopDriveMediaService()`。
 
-- [ ] **Step 6: 语法/类型校验**
+- [x] **Step 6: 语法/类型校验**
 
 Run: `pnpm --filter zplayer-desktop check:electron && pnpm --filter zplayer-desktop typecheck && pnpm --filter @zplayer/desktop-ui typecheck`
 Expected: 全部 0 退出。
 
-- [ ] **Step 7: 提交**
+- [x] **Step 7: 提交**
 
 ```bash
 git add packages/desktop-ui/src/platform/types.ts apps/desktop/src/platform/electron.ts apps/desktop/src/platform/electron.test.ts apps/desktop/src/types/electron.d.ts apps/desktop/electron/preload.cjs apps/desktop/electron/main.js
@@ -523,7 +523,7 @@ git commit -m "feat(desktop): DesktopDriveBridge 强类型桥 + 账号/流 IPC �
     - `load(): Promise<void>`、`enter(entry: DriveEntry): Promise<void>`、`up(): Promise<void>`
   - `DriveTab` emits: `play: [{ label: string, url: string, resumeKey: string, kind: 'file' | 'hls' }]`
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 Create `packages/desktop-ui/src/views/drive/useDriveBrowser.test.ts`：
 
@@ -575,23 +575,23 @@ describe('useDriveBrowser', () => {
 })
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `pnpm --filter @zplayer/desktop-ui test -- views/drive/useDriveBrowser.test.ts`
 Expected: FAIL — 模块不存在。
 
-- [ ] **Step 3: 实现 composable**
+- [x] **Step 3: 实现 composable**
 
 - `load()`：`account()` 为空 → `error = '请先添加网盘账号'` 并返回；`loading = true`，清 error，`provider.list(account, 栈顶 fileId, { page: 1, pageSize: options.pageSize ?? 100 })`，结果写入 `entries`；catch 时 `error = err.message`，`entries = []`；finally `loading = false`。
 - `enter(entry)`：非 folder 直接返回；push `{ fileId: entry.fileId, name: entry.name }` 后 `load()`。
 - `up()`：栈长度 > 1 才 pop，然后 `load()`。
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `pnpm --filter @zplayer/desktop-ui test -- views/drive/useDriveBrowser.test.ts`
 Expected: PASS。
 
-- [ ] **Step 5: 写 `DriveTab.vue`**
+- [x] **Step 5: 写 `DriveTab.vue`**
 
 结构（Naive UI，与 `LocalPlay.vue` 现有风格一致）：
 - 顶部：账号下拉（`platform.drive.listAccounts()`）+「添加账号」表单（名称、Cookie 文本域、说明「浏览器登录 pan.quark.cn → DevTools → Network → Cookie 请求头」）。保存前用 `provider.list(account, '0')` 验证 Cookie；成功后 `platform.drive.saveAccount(...)`。
@@ -601,18 +601,18 @@ Expected: PASS。
 - 门控：`!getDesktopPlatform().drive` → 显示「网盘播放需要桌面流服务，此版本暂未开放」（同 LocalPlay WebDAV 的诚实降级文案）。
 - 错误：`registerStream.ok === false` 或 `resolveStream` 抛错 → 页内 `hint` 展示原始错误（含「请重新登录」提示映射）。
 
-- [ ] **Step 6: 接进 `LocalPlay.vue`**
+- [x] **Step 6: 接进 `LocalPlay.vue`**
 
 - `tab` 类型改 `'local' | 'webdav' | 'drive'`；tabs 行加「网盘文件」按钮。
 - `<DriveTab v-else-if="tab === 'drive'" @play="onDrivePlay" />`；`onDrivePlay({ label, url, resumeKey, kind })`：`flushResume()` → 设置 `resumeKey` → `current = { label, url }`（复用现有 `<video>` 与续播逻辑）。
 - HLS 播放：`current` 增加 `kind`；`kind === 'hls'` 时 `nextTick` 后用 `import('hls.js')` 的 `Hls` 挂到现有 `videoEl`（`hls.attachMedia(videoEl)` → `hls.loadSource(url)`；`Hls.isSupported()` 为 false 时提示「当前环境不支持 HLS」）。切换视频 / `onUnmounted` 前 `hls.destroy()` 并把 `currentTime` 续播点写回 `videoEl` 后再挂载——直接复用现有 `onVideoLoadedMetadata` 续播逻辑（hls.js 触发 `loadedmetadata` 后同样生效）。
 
-- [ ] **Step 7: 校验**
+- [x] **Step 7: 校验**
 
 Run: `pnpm --filter @zplayer/desktop-ui typecheck && pnpm --filter zplayer-desktop test -- src/platform/electron.test.ts`
 Expected: 0 退出 + PASS。
 
-- [ ] **Step 8: 提交**
+- [x] **Step 8: 提交**
 
 ```bash
 git add packages/desktop-ui/src/views/drive packages/desktop-ui/src/views/LocalPlay.vue
@@ -627,12 +627,12 @@ git commit -m "feat(desktop-ui): 本地播放页新增「网盘文件」tab（�
 - Modify: `docs/adr/0007-drive-native-provider.md`（状态段补实现进度）
 - Modify: `GLOSSARY.md`（如有新术语，如「媒体代理签名 URL」）
 
-- [ ] **Step 1: 全量回归**
+- [x] **Step 1: 全量回归（2026-12-04 macOS 修复后 PASS）**
 
 Run: `pnpm --filter zplayer-desktop test && pnpm --filter @zplayer/desktop-ui test && pnpm verify:desktop-platform`
 Expected: 全部 PASS，边界检查 `Desktop platform boundary OK`。
 
-- [ ] **Step 2: 手动验证（必须真 Electron）**
+- [ ] **Step 2: 手动验证（必须真 Electron，待真机验证）**
 
 Run: `pnpm dev:desktop`
 

@@ -291,6 +291,8 @@ export function createQuarkProvider(): DriveProvider {
           // 夸克 OSS 对部分地址校验 x-urlp（取链 URL 的 path）
           'x-urlp': urlPath(downloadUrl),
         },
+        // 夸克的 API 与 CDN 都在 *.quark.cn 下；真机若发现 302 落点在其他域再按实际 host 追加，不要整域放行
+        cookieHosts: ['quark.cn'],
       }
     },
   }

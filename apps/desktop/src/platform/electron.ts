@@ -150,6 +150,7 @@ export function createElectronPlatform(): DesktopPlatform {
       listAccounts: () => api().listDriveAccounts(),
       saveAccount: account => api().saveDriveAccount(account),
       removeAccount: id => api().removeDriveAccount(id),
+      resetAccounts: () => api().resetDriveAccounts(),
       registerStream: input => api().registerDriveStream(input),
     },
     legacy,

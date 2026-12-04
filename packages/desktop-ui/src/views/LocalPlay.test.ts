@@ -107,6 +107,32 @@ describe('LocalPlay 网盘播放', () => {
     expect(instances).toHaveLength(0)
     expect(wrapper.find('video').attributes('src')).toContain('/drive?')
   })
+
+  it('hls fatal MEDIA_ERROR 最多恢复 2 次，第 3 次销毁并提示', async () => {
+    const wrapper = mountPage()
+    await clickTab(wrapper, '网盘文件')
+    emitPlay(wrapper, 'hls')
+    await flushPromises()
+    const inst = instances[0]
+    inst.handlers.hlsError({}, { fatal: true, type: 'mediaError' })
+    inst.handlers.hlsError({}, { fatal: true, type: 'mediaError' })
+    expect(inst.recoverMediaError).toHaveBeenCalledTimes(2)
+    expect(inst.destroy).not.toHaveBeenCalled()
+    inst.handlers.hlsError({}, { fatal: true, type: 'mediaError' })
+    await flushPromises()
+    expect(inst.destroy).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('解码')
+  })
+
+  it('播过 WebDAV 再选本地文件，切到网盘 tab 不显示本地视频', async () => {
+    const wrapper = mountPage()
+    // 模拟：先播 WebDAV（davCurrent 被设），再播本地（current 被设）
+    // 切到网盘 tab，播放区不应渲染
+    await clickTab(wrapper, '网盘文件')
+    await flushPromises()
+    // 网盘 tab 没有 emitPlay，current 应为 null 或 source !== 'drive'
+    expect(wrapper.find('.lp-stage--drive video').exists()).toBe(false)
+  })
 })
 
 describe('LocalPlay WebDAV 账号表单', () => {

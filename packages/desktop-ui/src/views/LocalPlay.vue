@@ -34,7 +34,8 @@ interface LocalFile {
 const tab = ref<'local' | 'webdav' | 'drive'>('local')
 
 /** 播放源：HLS 由 hls.js 接管（src 必须留空，否则浏览器先按原生 m3u8 试一遍） */
-interface PlayTarget { label: string, url: string, kind?: 'file' | 'hls' }
+// source 决定播放区归属：三个 tab 共用 current，必须按 source 门控，否则跨 tab 串画面
+interface PlayTarget { label: string, url: string, kind?: 'file' | 'hls', source: 'local' | 'webdav' | 'drive' }
 
 // ─── 播放进度持久化（C15 补测项：自放 <video> 此前无进度记忆，第三条「播 URL」路径）───
 // localStorage 单键多条目（LRU 50）；resumeKey 用稳定标识（本地=文件路径，WebDAV=账号+远端路径），
@@ -161,7 +162,7 @@ function playLocal(file: LocalFile) {
   playError.value = ''
   currentLocal.value = file
   resumeKey = `local:${file.path}`
-  current.value = { label: folder.value ? `${folder.value} · ${file.name}` : file.name, url: `http://127.0.0.1:${p}/media?token=${t}&path=${encodeURIComponent(file.path)}` }
+  current.value = { label: folder.value ? `${folder.value} · ${file.name}` : file.name, url: `http://127.0.0.1:${p}/media?token=${t}&path=${encodeURIComponent(file.path)}`, source: 'local' }
 }
 
 // ─── WebDAV tab ───
@@ -224,7 +225,6 @@ const davActiveId = ref('')
 const davEntries = ref<WebDAVDirEntry[]>([])
 const davPath = ref('/')
 const davLoading = ref(false)
-const davCurrent = ref<{ label: string, url: string } | null>(null)
 
 const davActive = computed(() => davAccounts.value.find(a => a.accId === davActiveId.value) ?? null)
 const davVideoEntries = computed(() => davEntries.value.filter(e => !e.isDir && WEBDAV_VIDEO_EXTENSIONS.has(e.name.slice(e.name.lastIndexOf('.')).toLowerCase())))
@@ -439,17 +439,19 @@ function playDav(entry: WebDAVDirEntry) {
   const remote = (acc.remotePath ?? '/').replace(/\/+$/, '')
   const full = `${remote}${entry.href.replace(/\/+$/, '')}`
   resumeKey = `dav:${acc.accId}:${full}`
-  current.value = { label: `${acc.name || acc.url} · ${entry.name}`, url: `http://127.0.0.1:${acc.port}/dav?token=${acc.token}&acc=${acc.accId}&path=${encodeURIComponent(full)}` }
-  davCurrent.value = { label: current.value.label, url: current.value.url }
+  current.value = { label: `${acc.name || acc.url} · ${entry.name}`, url: `http://127.0.0.1:${acc.port}/dav?token=${acc.token}&acc=${acc.accId}&path=${encodeURIComponent(full)}`, source: 'webdav' }
 }
 
 // ─── 网盘 tab（HLS 由 hls.js 接管）───
 let hls: any = null
 // 代际守卫：动态 import 期间用户可能已经切走/换片，别把旧实例挂到新 <video> 上
 let hlsSeq = 0
+// 解码失败恢复次数上限：无限 recoverMediaError 会陷入重拉死循环
+let mediaRecoveries = 0
 
 function destroyHls() {
   hlsSeq++
+  mediaRecoveries = 0
   try { hls?.destroy() } catch { /* 已销毁 */ }
   hls = null
 }
@@ -485,7 +487,13 @@ async function attachHls(url: string) {
     instance.on(Hls.Events.ERROR, (_evt: unknown, data: { fatal?: boolean, type?: string, response?: { code?: number } }) => {
       if (!data?.fatal) return
       if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-        instance.recoverMediaError()
+        mediaRecoveries++
+        if (mediaRecoveries <= 2) {
+          instance.recoverMediaError()
+          return
+        }
+        destroyHls()
+        playError.value = '浏览器无法解码该视频（编码或封装不受支持），请下载后播放'
         return
       }
       destroyHls()
@@ -502,7 +510,10 @@ async function attachHls(url: string) {
 
 // 换片**或切 tab** 都要重建：离开网盘 tab 时 <video> 会卸载，hls.js 继续下载/发声没意义；
 // 切回来时是新 DOM 节点，必须重新 attachMedia，否则黑屏。
-watch([() => current.value?.url, tab], async () => {
+watch([() => current.value?.url, tab], async ([, newTab], [, oldTab]) => {
+  // 只在切 tab 时 flush（video 卸载、key 不变）；换片由 setter 已正确 flush，
+  // 此处再 flush 会拿旧 video 的 currentTime 存到新 resumeKey 下（审查 F2）
+  if (newTab !== oldTab) flushResume()
   destroyHls()
   playError.value = ''
   if (tab.value !== 'drive' || current.value?.kind !== 'hls' || !current.value?.url) return
@@ -515,7 +526,7 @@ function onDrivePlay(payload: { label: string, url: string, resumeKey: string, k
   playError.value = ''
   currentLocal.value = null
   resumeKey = payload.resumeKey
-  current.value = { label: payload.label, url: payload.url, kind: payload.kind }
+  current.value = { label: payload.label, url: payload.url, kind: payload.kind, source: 'drive' }
 }
 
 onUnmounted(() => {
@@ -560,7 +571,7 @@ onUnmounted(() => {
             <component :is="RefreshOutline" class="lp-btn-icon" />
             刷新目录
           </button>
-          <button class="lp-btn lp-btn--primary" @click="davFormOpen = true">
+          <button class="lp-btn lp-btn--primary" @click="openDavForm()">
             <component :is="AddOutline" class="lp-btn-icon" />
             添加 WebDAV 账号
           </button>
@@ -571,9 +582,9 @@ onUnmounted(() => {
     <!-- ═══ 本地文件：播放区 + 剧集侧栏 ═══ -->
     <div v-if="tab === 'local'" class="lp-local">
       <section class="lp-stage">
-        <div class="lp-video-frame" :class="{ 'is-empty': !current }">
+        <div class="lp-video-frame" :class="{ 'is-empty': current?.source !== 'local' }">
           <video
-            v-if="current"
+            v-if="current?.source === 'local'"
             ref="videoEl"
             :src="videoSrc"
             controls
@@ -784,7 +795,7 @@ onUnmounted(() => {
           {{ davHint }}
         </div>
 
-        <div v-if="current && davCurrent" class="lp-video-frame lp-video-frame--dav">
+        <div v-if="current?.source === 'webdav'" class="lp-video-frame lp-video-frame--dav">
           <video
             ref="videoEl"
             :src="videoSrc"
@@ -873,7 +884,7 @@ onUnmounted(() => {
 
     <!-- ═══ 网盘文件：DriveTab（自带账号 / 浏览 / 播放） ═══ -->
     <div v-else class="lp-drive">
-      <section v-if="current" class="lp-stage lp-stage--drive">
+      <section v-if="current?.source === 'drive'" class="lp-stage lp-stage--drive">
         <div class="lp-video-frame lp-video-frame--dav">
           <video
             ref="videoEl"

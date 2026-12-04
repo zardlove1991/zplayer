@@ -186,12 +186,15 @@ export interface DesktopDriveStreamRequest {
   /** provider.resolveStream 返回的完整播放头（含 Cookie）；只在内存，不落盘、不进媒体 URL */
   url: string
   headers: Record<string, string>
+  /** provider 声明的凭据主机白名单；透传给主进程 registerDriveStream */
+  cookieHosts?: string[]
 }
 
 export interface DesktopDriveBridge {
   listAccounts(): Promise<DesktopDriveAccount[]>
   saveAccount(account: DesktopDriveAccount): Promise<{ ok: boolean, account?: DesktopDriveAccount, error?: string }>
-  removeAccount(id: string): Promise<{ ok: boolean }>
+  removeAccount(id: string): Promise<{ ok: boolean, error?: string }>
+  resetAccounts(): Promise<{ ok: boolean, error?: string }>
   registerStream(input: DesktopDriveStreamRequest): Promise<{ ok: true, mediaUrl: string } | { ok: false, error: string }>
 }
 

@@ -535,7 +535,6 @@ ipcMain.handle('zplayer:webdav-config:set', async (_event, config) => {
 // 新功能走 preload 具名桥（listDriveAccounts 等），不进 legacy 通用 invoke 白名单。
 // 账号凭据用 safeStorage 加密落盘（同 2.4.4 的 webdav/github 先例）。
 // 没有可用密钥链时**拒绝保存**（抛错让 UI 提示），绝不降级明文——Cookie 等同于账号密码。
-// 读取仍认早期开发版的 raw: 前缀，下次保存会改写成 enc:。
 const driveAccountStore = createDriveAccountStore({
   file: path.join(app.getPath('userData'), 'drive-accounts.json'),
   pack: (list) => {
@@ -546,7 +545,6 @@ const driveAccountStore = createDriveAccountStore({
   },
   unpack: (text) => {
     if (text.startsWith('enc:')) return JSON.parse(safeStorage.decryptString(Buffer.from(text.slice(4), 'base64')))
-    if (text.startsWith('raw:')) return JSON.parse(text.slice(4))
     throw new Error('unknown drive account file format')
   },
 })
@@ -567,14 +565,26 @@ ipcMain.handle('zplayer-drive:accounts:save', async (_e, account) => {
 })
 
 ipcMain.handle('zplayer-drive:accounts:remove', async (_e, id) => {
+  const key = String(id || '')
+  removeDriveAccount(key) // 先清代理头表，无论账号文件是否损坏
   try {
-    const key = String(id || '')
     await driveAccountStore.remove(key)
-    removeDriveAccount(key) // 同步清代理头表：旧媒体 URL 立即 403
     return { ok: true }
   }
   catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : '删除账号失败' }
+  }
+})
+
+// 损坏恢复：清空账号文件并停掉代理，用户确认后从 UI 调用
+ipcMain.handle('zplayer-drive:accounts:reset', async () => {
+  try {
+    await driveAccountStore.reset()
+    stopDriveMediaService() // 旧凭据头随服务关闭失效
+    return { ok: true }
+  }
+  catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : '重置账号失败' }
   }
 })
 

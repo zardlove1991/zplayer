@@ -18,6 +18,7 @@ export function useDriveBrowser(options: {
   const stack = ref<DrivePathNode[]>([{ fileId: '0', name: '根目录' }])
   const loading = ref(false)
   const error = ref('')
+  const truncated = ref(false) // 目录超过 pageSize 时提示，避免静默截断
 
   const pathLabel = computed(() => stack.value.map(node => node.name).join(' / '))
 
@@ -31,6 +32,7 @@ export function useDriveBrowser(options: {
     if (!account) {
       error.value = '请先添加网盘账号'
       entries.value = []
+      truncated.value = false
       loading.value = false
       return
     }
@@ -44,11 +46,13 @@ export function useDriveBrowser(options: {
       })
       if (mySeq !== seq) return
       entries.value = result.entries
+      truncated.value = !!result.hasMore
     }
     catch (err) {
       if (mySeq !== seq) return
       error.value = err instanceof Error ? err.message : '目录读取失败'
       entries.value = []
+      truncated.value = false
     }
     finally {
       if (mySeq === seq) loading.value = false
@@ -67,5 +71,5 @@ export function useDriveBrowser(options: {
     await load()
   }
 
-  return { entries, stack, pathLabel, loading, error, load, enter, up }
+  return { entries, stack, pathLabel, loading, error, truncated, load, enter, up }
 }

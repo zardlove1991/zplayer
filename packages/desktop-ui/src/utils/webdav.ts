@@ -328,6 +328,7 @@ export async function listWebDAVDir(config: WebDAVConfig, dirPath = ''): Promise
   if (/<!DOCTYPE/i.test(xml)) throw new Error('WebDAV 响应含 DOCTYPE 声明，已拒绝解析')
 
   const doc = new DOMParser().parseFromString(xml, 'text/xml')
+  const norm = (s: string) => s.replace(/\/+$/, '') // 不同服务器回带/不带尾斜杠，比较前统一去掉
   const baseDirHref = decodeHref(`${config.remotePath}${dirPath}`.replace(/\/+$/, '') + '/')
   const responses = [...doc.getElementsByTagName('*')].filter(el => el.localName === 'response')
   const entries: WebDAVDirEntry[] = []
@@ -336,8 +337,8 @@ export async function listWebDAVDir(config: WebDAVConfig, dirPath = ''): Promise
     if (!hrefEl) continue
     const rawHref = hrefEl.textContent ?? ''
     const decoded = hrefToPath(rawHref)
-    // 跳过目录本身（Depth:1 会回含自身）
-    if (baseDirHref && (decoded === baseDirHref || decoded === `/${baseDirHref.replace(/^\/+/, '')}`)) continue
+    // 跳过目录本身（Depth:1 会回含自身）；无尾斜杠写法也要跳过，否则目录被列成子项导致无限嵌套
+    if (baseDirHref && (norm(decoded) === norm(baseDirHref) || norm(decoded) === norm(`/${baseDirHref.replace(/^\/+/, '')}`))) continue
     const isDir = [...r.getElementsByTagName('*')].some(el => el.localName === 'collection')
     const displayName = [...r.getElementsByTagName('*')].find(el => el.localName === 'displayname')?.textContent ?? ''
     const sizeEl = [...r.getElementsByTagName('*')].find(el => el.localName === 'getcontentlength')

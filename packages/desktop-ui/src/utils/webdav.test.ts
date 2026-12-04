@@ -49,6 +49,18 @@ it('子目录带尾斜杠 404 时，去掉斜杠重试一次', async () => {
   expect(urls).toEqual(['http://192.168.1.10:5005/TV/', 'http://192.168.1.10:5005/TV'])
 })
 
+it('去尾斜杠重试后，目录自身 href 无尾斜杠时仍被跳过', async () => {
+  const xmlNoSlash = `<?xml version="1.0"?>
+<D:multistatus xmlns:D="DAV:">
+  <D:response><D:href>/TV</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>
+  <D:response><D:href>/TV/a.mp4</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>1</D:getcontentlength></D:prop></D:propstat></D:response>
+</D:multistatus>`
+  fake.legacy.respond('zplayer:fetch', (data: any) =>
+    data.url.endsWith('/TV/') ? { statusCode: 404, data: '' } : { statusCode: 207, data: xmlNoSlash })
+  const entries = await listWebDAVDir({ ...CONFIG, remotePath: '/TV' })
+  expect(entries.map(e => e.href)).toEqual(['/a.mp4']) // 自身被跳过
+})
+
 it('401 直接给出认证失败文案，且不重试', async () => {
   fake.legacy.respond('zplayer:fetch', () => ({ statusCode: 401, data: '' }))
 

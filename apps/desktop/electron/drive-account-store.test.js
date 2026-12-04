@@ -65,4 +65,17 @@ describe('createDriveAccountStore', () => {
     await expect(store.remove('quark-1')).rejects.toThrow('损坏')
     expect(await readFile(file, 'utf8')).toBe('not-encrypted')
   })
+
+  it('reset() 不读旧文件，直接写空列表（损坏恢复）', async () => {
+    const { file, store } = await tmpStore()
+    await writeFile(file, 'corrupted-garbage', 'utf8')
+    // list/save/remove 都抛错
+    await expect(store.list()).rejects.toThrow('损坏')
+    // reset 不读旧文件，直接覆盖
+    await store.reset()
+    expect(await store.list()).toEqual([])
+    // reset 后可以正常保存
+    const saved = await store.save({ provider: 'quark', name: 'a', credential: 'c' })
+    expect((await store.list()).map(a => a.id)).toEqual([saved.id])
+  })
 })

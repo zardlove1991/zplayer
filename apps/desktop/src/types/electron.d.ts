@@ -23,8 +23,9 @@ declare global {
     listDriveAccounts: () => Promise<Array<{ id: string, provider: string, name: string, credential: string }>>
     saveDriveAccount: (account: { id?: string, provider: string, name: string, credential: string }) =>
       Promise<{ ok: boolean, account?: { id: string, provider: string, name: string, credential: string }, error?: string }>
-    removeDriveAccount: (id: string) => Promise<{ ok: boolean }>
-    registerDriveStream: (input: { accountId: string, url: string, headers: Record<string, string> }) =>
+    removeDriveAccount: (id: string) => Promise<{ ok: boolean, error?: string }>
+    resetDriveAccounts: () => Promise<{ ok: boolean, error?: string }>
+    registerDriveStream: (input: { accountId: string, url: string, headers: Record<string, string>, cookieHosts?: string[] }) =>
       Promise<{ ok: true, mediaUrl: string } | { ok: false, error: string }>
     // 小说流式导出走通用 invoke('zplayer-novel:export-begin/write/patch/close')，
     // 封装在 src/utils/novel-export-stream.ts；主进程句柄管理见 electron/novel-export-stream.js
