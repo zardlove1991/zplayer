@@ -14,6 +14,8 @@ import {
   FilmOutline,
   FolderOpenOutline,
   FolderOutline,
+  GridOutline,
+  ListOutline,
   LockClosedOutline,
   RefreshOutline,
   SearchOutline,
@@ -21,7 +23,16 @@ import {
   VideocamOutline,
 } from '@vicons/ionicons5'
 import type { WebDAVConfig } from '@zplayer/shared/core'
+import { tmdbSearch, useSettingStore } from '@zplayer/shared/video'
 import { listWebDAVDir, WEBDAV_VIDEO_EXTENSIONS, type WebDAVDirEntry } from '@/utils/webdav'
+import {
+  createVideoProbe,
+  isProbeCacheFresh,
+  readProbeCache,
+  saveProbeCache,
+} from '@/utils/dav-content-probe'
+import { useDavMediaWall } from '@/composables/useDavMediaWall'
+import DavMediaCard from '@/components/dav/DavMediaCard.vue'
 import { getDesktopPlatform } from '@/platform/current'
 import DriveTab from './drive/DriveTab.vue'
 
@@ -229,6 +240,55 @@ const davLoading = ref(false)
 const davActive = computed(() => davAccounts.value.find(a => a.accId === davActiveId.value) ?? null)
 const davVideoEntries = computed(() => davEntries.value.filter(e => !e.isDir && WEBDAV_VIDEO_EXTENSIONS.has(e.name.slice(e.name.lastIndexOf('.')).toLowerCase())))
 const davDirEntries = computed(() => davEntries.value.filter(e => e.isDir))
+
+// ─── 媒体墙视图状态（持久化视图模式 / 空目录开关）───
+const DAV_VIEW_MODE_KEY = 'zplayer:dav:view-mode'
+const DAV_SHOW_EMPTY_KEY = 'zplayer:dav:show-empty'
+const davViewMode = ref<'wall' | 'list'>((() => {
+  try { return localStorage.getItem(DAV_VIEW_MODE_KEY) === 'list' ? 'list' : 'wall' }
+  catch { return 'wall' }
+})())
+watch(davViewMode, (mode) => {
+  try { localStorage.setItem(DAV_VIEW_MODE_KEY, mode) }
+  catch { /* 存储不可用忽略 */ }
+})
+const davShowEmpty = ref((() => {
+  try { return localStorage.getItem(DAV_SHOW_EMPTY_KEY) === '1' }
+  catch { return false }
+})())
+watch(davShowEmpty, (show) => {
+  try { localStorage.setItem(DAV_SHOW_EMPTY_KEY, show ? '1' : '0') }
+  catch { /* 存储不可用忽略 */ }
+})
+/** 已确认无视频的目录 href；必须整体换新 Set 才能触发 ref 更新 */
+const davHiddenDirs = ref(new Set<string>())
+
+const davVisibleDirEntries = computed(() => {
+  if (davShowEmpty.value || !davHiddenDirs.value.size) return davDirEntries.value
+  return davDirEntries.value.filter(e => !davHiddenDirs.value.has(e.href))
+})
+
+const settingStore = useSettingStore()
+
+/** <video> 带不了 Authorization，统一走本机流代理 */
+function davProxyUrl(acc: DavAccount, fullPath: string): string {
+  return `http://127.0.0.1:${acc.port}/dav?token=${acc.token}&acc=${acc.accId}&path=${encodeURIComponent(fullPath)}`
+}
+
+const davWall = useDavMediaWall({
+  proxyUrl: (fullPath) => {
+    const acc = davActive.value
+    return acc ? davProxyUrl(acc, fullPath) : fullPath
+  },
+  getApiKey: () => settingStore.tmdbApiKey || '',
+  tmdb: (key, title, year) => tmdbSearch(key, title, year),
+})
+
+function isDavEntryActive(entry: WebDAVDirEntry): boolean {
+  const acc = davActive.value
+  if (!acc) return false
+  return current.value?.label === `${acc.name || acc.url} · ${entry.name}`
+}
 const davHost = computed(() => {
   try { return new URL(davActive.value?.url || '').host } catch { return davActive.value?.url || '' }
 })
@@ -349,9 +409,14 @@ async function submitDavAccount() {
     }
     davAccounts.value = [acc, ...davAccounts.value.filter(a => a.accId !== acc.accId && a.accId !== previousId)]
     davActiveId.value = acc.accId
+    davProbeGen++
+    const probeGen = davProbeGen
+    davWall.reset()
+    davHiddenDirs.value = new Set()
     davEntries.value = entries
     davPath.value = '/'
     closeDavForm()
+    startDavProbe(acc, entries, { url: acc.url, username: acc.username, password: acc.password, remotePath: '/' }, probeGen, false)
   }
   finally {
     davAdding.value = false
@@ -366,9 +431,65 @@ function joinDavRemote(remoteRoot: string, path: string): string {
   return segs.length ? `/${segs.join('/')}` : '/'
 }
 
-async function browseDav(path: string) {
+/** 探测代际：换目录/刷新时递增，迟到的 BFS 结果直接丢弃 */
+let davProbeGen = 0
+
+/**
+ * 后台确认目录里是否真有视频（只隐藏完整枚举后确认无视频的目录）。
+ * 缓存命中直接决定显隐；force 时忽略缓存重探（刷新按钮用）。
+ */
+function startDavProbe(
+  acc: DavAccount,
+  entries: WebDAVDirEntry[],
+  config: WebDAVConfig,
+  probeGen: number,
+  force: boolean,
+) {
+  if (davShowEmpty.value) return
+  const dirs = entries.filter(e => e.isDir)
+  if (!dirs.length) return
+
+  const cached = readProbeCache(acc.accId)
+  const hidden = new Set(davHiddenDirs.value)
+  const pending: string[] = []
+  for (const dir of dirs) {
+    const hit = force ? undefined : cached[dir.href]
+    if (hit && isProbeCacheFresh(hit)) {
+      if (hit.has === false) hidden.add(dir.href)
+      continue
+    }
+    pending.push(dir.href)
+  }
+  davHiddenDirs.value = hidden
+  if (!pending.length) return
+
+  const probe = createVideoProbe({
+    list: path => listWebDAVDir({ ...config, remotePath: path }),
+    isCancelled: () => probeGen !== davProbeGen,
+  })
+  void probe.probe(pending).then((result) => {
+    if (probeGen !== davProbeGen) return
+    const nextHidden = new Set(davHiddenDirs.value)
+    const nextCache = { ...readProbeCache(acc.accId) }
+    const at = Date.now()
+    for (const [path, state] of result) {
+      if (state === 'none') nextHidden.add(path)
+      else nextHidden.delete(path)
+      const has: boolean | null = state === 'has' ? true : state === 'none' ? false : null
+      nextCache[path] = { has, at }
+    }
+    davHiddenDirs.value = nextHidden
+    saveProbeCache(acc.accId, nextCache)
+  }).catch(() => { /* 探测失败一律保留展示 */ })
+}
+
+async function browseDav(path: string, opts: { forceProbe?: boolean } = {}) {
   const acc = davActive.value
   if (!acc) return
+  davProbeGen++
+  const probeGen = davProbeGen
+  davWall.reset()
+  davHiddenDirs.value = new Set()
   davLoading.value = true
   davHint.value = ''
   try {
@@ -388,9 +509,11 @@ async function browseDav(path: string) {
     // 条目 href 已归一为「相对账号 URL」；只有根目录需要把账号配置的远程子目录拼回来
     const remotePath = path === '/' ? joinDavRemote(acc.remotePath ?? '/', '/') : path
     const config: WebDAVConfig = { url: acc.url, username: acc.username, password: acc.password, remotePath }
-    davEntries.value = await listWebDAVDir(config)
+    const entries = await listWebDAVDir(config)
+    davEntries.value = entries
     acc.connected = true
     acc.authFailed = false
+    startDavProbe(acc, entries, config, probeGen, opts.forceProbe === true)
   }
   catch (err) {
     const msg = err instanceof Error ? err.message : '目录读取失败'
@@ -414,7 +537,13 @@ function selectDav(acc: DavAccount) {
 
 // 首次进入 WebDAV tab：自动选中第一个账号并读根目录（设计稿默认展开当前账号）
 watch(tab, (t) => {
-  if (t !== 'webdav' || davActiveId.value || !davAccounts.value.length) return
+  if (t !== 'webdav') {
+    // 离开 WebDAV：作废进行中的探测与取图，迟到结果不再回填
+    davProbeGen++
+    davWall.reset()
+    return
+  }
+  if (davActiveId.value || !davAccounts.value.length) return
   const first = davAccounts.value[0]
   davActiveId.value = first.accId
   void browseDav('/')
@@ -441,7 +570,7 @@ function playDav(entry: WebDAVDirEntry) {
   // 条目 href 已相对账号 URL（含账号远程子目录），不能再拼 acc.remotePath，否则路径重复
   const full = entry.href.replace(/\/+$/, '')
   resumeKey = `dav:${acc.accId}:${full}`
-  current.value = { label: `${acc.name || acc.url} · ${entry.name}`, url: `http://127.0.0.1:${acc.port}/dav?token=${acc.token}&acc=${acc.accId}&path=${encodeURIComponent(full)}`, source: 'webdav' }
+  current.value = { label: `${acc.name || acc.url} · ${entry.name}`, url: davProxyUrl(acc, full), source: 'webdav' }
 }
 
 // ─── 网盘 tab（HLS 由 hls.js 接管）───
@@ -569,7 +698,7 @@ onUnmounted(() => {
           </button>
         </template>
         <template v-else-if="tab === 'webdav'">
-          <button class="lp-btn lp-btn--ghost" :disabled="!davActive || davLoading" @click="browseDav(davPath)">
+          <button class="lp-btn lp-btn--ghost" :disabled="!davActive || davLoading" @click="browseDav(davPath, { forceProbe: true })">
             <component :is="RefreshOutline" class="lp-btn-icon" />
             刷新目录
           </button>
@@ -785,7 +914,7 @@ onUnmounted(() => {
           </div>
           <div class="lp-dav-head-actions">
             <button class="lp-btn lp-btn--ghost lp-btn--sm" @click="editActiveDav">编辑</button>
-            <button class="lp-btn lp-btn--ghost lp-btn--sm" :disabled="davLoading" @click="browseDav(davPath)">
+            <button class="lp-btn lp-btn--ghost lp-btn--sm" :disabled="davLoading" @click="browseDav(davPath, { forceProbe: true })">
               <component :is="RefreshOutline" class="lp-btn-icon" />
               重新连接
             </button>
@@ -820,12 +949,44 @@ onUnmounted(() => {
               <component :is="ChevronBackOutline" class="lp-icon" />
             </button>
             <span class="lp-path">{{ davPath }}</span>
-            <span class="lp-count">{{ davDirEntries.length + davVideoEntries.length }} 项</span>
+            <span class="lp-count">{{ davVisibleDirEntries.length + davVideoEntries.length }} 项</span>
+            <button
+              class="lp-icon-btn"
+              :title="davViewMode === 'wall' ? '列表视图' : '海报墙视图'"
+              @click="davViewMode = davViewMode === 'wall' ? 'list' : 'wall'"
+            >
+              <component :is="davViewMode === 'wall' ? ListOutline : GridOutline" class="lp-icon" />
+            </button>
+            <label class="lp-check">
+              <input v-model="davShowEmpty" type="checkbox">
+              显示空目录
+            </label>
             <span v-if="davLoading" class="lp-loading">读取中…</span>
           </div>
 
-          <div class="lp-list lp-list--browser">
-            <button v-for="e in davDirEntries" :key="e.href" class="lp-row" @click="browseDav(e.href)">
+          <div v-if="davViewMode === 'wall'" class="dav-grid">
+            <DavMediaCard
+              v-for="e in davVisibleDirEntries"
+              :key="`d-${e.href}`"
+              :entry="e"
+              kind="dir"
+              @open="browseDav(e.href)"
+            />
+            <DavMediaCard
+              v-for="e in davVideoEntries"
+              :key="`v-${e.href}`"
+              :entry="e"
+              kind="video"
+              :info="davWall.infos.get(e.href)"
+              :active="isDavEntryActive(e)"
+              @request="davWall.request(e, davEntries)"
+              @image-error="davWall.markImageFailed(e.href)"
+              @open="playDav(e)"
+            />
+          </div>
+
+          <div v-else class="lp-list lp-list--browser">
+            <button v-for="e in davVisibleDirEntries" :key="e.href" class="lp-row" @click="browseDav(e.href)">
               <span class="lp-thumb lp-thumb--folder">
                 <component :is="FolderOutline" class="lp-thumb-icon" />
               </span>
@@ -838,7 +999,7 @@ onUnmounted(() => {
               v-for="e in davVideoEntries"
               :key="e.href"
               class="lp-row"
-              :class="{ active: current?.label === `${davActive.name || davActive.url} · ${e.name}` }"
+              :class="{ active: isDavEntryActive(e) }"
               @click="playDav(e)"
             >
               <span class="lp-thumb">
@@ -849,8 +1010,9 @@ onUnmounted(() => {
                 <span class="lp-row-meta">{{ fmtSize(e.size ?? 0) }} · {{ fileExt(e.name) }}</span>
               </span>
             </button>
-            <div v-if="!davEntries.length && !davLoading" class="lp-empty-list">空目录</div>
           </div>
+
+          <div v-if="!davLoading && !davVisibleDirEntries.length && !davVideoEntries.length" class="lp-empty-list">空目录</div>
         </div>
         <div v-else class="lp-stage-empty lp-stage-empty--inline">
           <component :is="CloudOutline" class="lp-empty-icon" />
@@ -1374,6 +1536,25 @@ onUnmounted(() => {
 }
 .lp-path { font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lp-loading { margin-left: auto; font-size: 11px; color: var(--text-muted); }
+.lp-check {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+.lp-check input { margin: 0; }
+
+.dav-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 12px;
+  padding: 0 14px 14px;
+  overflow-y: auto;
+  align-content: start;
+}
 
 .lp-dav-info { padding-bottom: 14px; }
 .lp-info { display: flex; flex-direction: column; margin: 0; padding: 0 14px; }

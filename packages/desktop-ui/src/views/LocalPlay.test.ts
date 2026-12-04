@@ -4,11 +4,15 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, nextTick } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
 import { NSelect } from 'naive-ui'
 import { resetDesktopPlatformForTest, setDesktopPlatform } from '@/platform/current'
 import { createFakePlatform } from '../../test/fake-platform'
 
 const { instances } = vi.hoisted(() => ({ instances: [] as any[] }))
+
+// 抽帧在 happy-dom 里永远等不到 video 事件，桩成立即失败，避免 15s 挂起计时器
+vi.mock('@/utils/dav-frame', () => ({ extractVideoFrame: async () => null }))
 
 vi.mock('hls.js', () => {
   class FakeHls {
@@ -35,6 +39,11 @@ vi.mock('hls.js', () => {
 const fake = createFakePlatform()
 setDesktopPlatform(fake.platform)
 const { default: LocalPlay } = await import('./LocalPlay.vue')
+
+// LocalPlay 会读 useSettingStore().tmdbApiKey，每个用例都需要 active Pinia
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 const DriveStub = defineComponent({ name: 'DriveTab', emits: ['play'], render: () => null })
 
@@ -238,11 +247,16 @@ describe('LocalPlay WebDAV 账号表单', () => {
 <D:multistatus xmlns:D="DAV:">
   <D:response><D:href>${href}</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>
 </D:multistatus>`
+    // 叶子目录放一个视频：否则后台空目录探测会（正确地）把父目录隐藏掉
+    const fileXml = (href: string) => `<?xml version="1.0"?>
+<D:multistatus xmlns:D="DAV:">
+  <D:response><D:href>${href}</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>10</D:getcontentlength></D:prop></D:propstat></D:response>
+</D:multistatus>`
     fake.legacy.respond('zplayer:webdav-media:register', () => ({ ok: true, accId: 'acc1', port: 1234, token: 'tok' }))
     // 服务端 href 用服务器绝对路径：根目录回 /dav/，/dav 回 /dav/download/
     fake.legacy.respond('zplayer:fetch', (data: any) => {
       const pathname = new URL(String(data.url)).pathname
-      if (pathname === '/dav/download' || pathname === '/dav/download/') return { statusCode: 207, data: entryXml('/dav/download/') }
+      if (pathname === '/dav/download' || pathname === '/dav/download/') return { statusCode: 207, data: fileXml('/dav/download/movie.mp4') }
       if (pathname === '/dav' || pathname === '/dav/') return { statusCode: 207, data: entryXml('/dav/download/') }
       return { statusCode: 207, data: entryXml('/dav/') }
     })
@@ -258,10 +272,10 @@ describe('LocalPlay WebDAV 账号表单', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
-    // 根目录 → dav → download：第二跳必须带上第一跳的父路径
-    await wrapper.findAll('.lp-browser .lp-row')[0]!.trigger('click')
+    // 根目录 → dav → download：第二跳必须带上第一跳的父路径（默认海报墙视图）
+    await wrapper.findAll('.lp-browser .dav-card')[0]!.trigger('click')
     await flushPromises()
-    await wrapper.findAll('.lp-browser .lp-row')[0]!.trigger('click')
+    await wrapper.findAll('.lp-browser .dav-card')[0]!.trigger('click')
     await flushPromises()
 
     const urls = fake.legacy.invokeLog
@@ -270,6 +284,51 @@ describe('LocalPlay WebDAV 账号表单', () => {
     expect(urls).toContain('http://192.168.1.10:5005/dav/download/')
     expect(urls.some(u => u === 'http://192.168.1.10:5005/download/')).toBe(false)
     expect(wrapper.text()).not.toContain('目录读取失败')
+  })
+
+  it('默认海报墙：视频渲染为卡片，切换列表后仍是行', async () => {
+    fake.legacy.respond('zplayer:webdav-media:register', () => ({ ok: true, accId: 'acc1', port: 1234, token: 'tok' }))
+    fake.legacy.respond('zplayer:fetch', () => ({ statusCode: 207, data: PROPFIND_XML }))
+    const wrapper = mountPage()
+    await fillDavForm(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('.dav-card').exists()).toBe(true)
+    await wrapper.find('button[title="列表视图"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.lp-browser .lp-row').exists()).toBe(true)
+  })
+
+  it('空目录探测后隐藏，「显示空目录」开关恢复', async () => {
+    const xmlRoot = `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">
+    <D:response><D:href>/TV/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>
+    <D:response><D:href>/Docs/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>
+  </D:multistatus>`
+    const xmlTv = `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">
+    <D:response><D:href>/TV/a.mp4</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>1</D:getcontentlength></D:prop></D:propstat></D:response>
+  </D:multistatus>`
+    const xmlDocs = `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">
+    <D:response><D:href>/Docs/a.pdf</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>1</D:getcontentlength></D:prop></D:propstat></D:response>
+  </D:multistatus>`
+    fake.legacy.respond('zplayer:webdav-media:register', () => ({ ok: true, accId: 'acc1', port: 1234, token: 'tok' }))
+    // 账号地址自带 /dav 前缀，探测子目录时 pathname 形如 /dav/TV/
+    fake.legacy.respond('zplayer:fetch', (data: any) => {
+      const p = new URL(String(data.url)).pathname
+      if (p.includes('/TV')) return { statusCode: 207, data: xmlTv }
+      if (p.includes('/Docs')) return { statusCode: 207, data: xmlDocs }
+      return { statusCode: 207, data: xmlRoot }
+    })
+    const wrapper = mountPage()
+    await fillDavForm(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.text()).toContain('TV')
+    expect(wrapper.text()).not.toContain('Docs')
+
+    await wrapper.find('input[type="checkbox"]').setValue(true)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Docs')
   })
 })
 
