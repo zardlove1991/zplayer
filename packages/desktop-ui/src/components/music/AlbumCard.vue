@@ -3,7 +3,7 @@ import { computed, onMounted, ref, type CSSProperties } from 'vue'
 import { NIcon } from 'naive-ui'
 import { MusicalNotesOutline, PlayOutline } from '@vicons/ionicons5'
 import { useFetchImage } from '@/composables/useFetchImage'
-import { useCardTilt } from '@/composables/useCardTilt'
+import { useCardTilt } from '@motion-effects/vue/engines'
 
 interface AlbumCardData {
   name: string

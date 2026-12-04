@@ -100,7 +100,7 @@ export default defineConfig(() => {
   optimizeDeps: {
     // app-core 是 workspace 源码包（exports 直接指向 .ts / .vue），必须排除预打包：
     // esbuild 预打包不会走 plugin-vue，包内 SearchInput.vue 会解析失败。
-    exclude: ['@zplayer/app-core', '@zplayer/desktop-ui'],
+    exclude: ['@zplayer/app-core', '@zplayer/desktop-ui', '@motion-effects/vue'],
   },
   build: {
     // 多入口：主窗口 index.html + 桌面宠物悬浮窗 pet.html（透明无边框小窗）

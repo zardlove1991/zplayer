@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch, type CSSProperties } from 'vue'
-import { useCardTilt } from '@/composables/useCardTilt'
+import { useCardTilt } from '@motion-effects/vue/engines'
 
 /**
  * 黑胶唱片组件（QQ 音乐式）。

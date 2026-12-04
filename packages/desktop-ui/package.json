@@ -19,6 +19,7 @@
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
+    "@motion-effects/vue": "^0.1.6",
     "@vicons/ionicons5": "^0.13.0",
     "@zplayer/app-core": "workspace:*",
     "@zplayer/m3u8-strip": "workspace:*",

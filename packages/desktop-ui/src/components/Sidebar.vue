@@ -7,7 +7,7 @@ import { useSyncStore } from '@zplayer/shared/sync'
 import { useAppUpdateStore } from '../stores/app-update'
 import { useSidebarCollapsed } from '../composables/useSidebarCollapsed'
 import { onMounted, onUnmounted } from 'vue'
-import { createGlassReveal, darkGlassSettings, loadLogo, type GlassRevealHandle } from '../utils/glass-logo-reveal'
+import { startEngine, loadLogo, LOOKS } from '@motion-effects/vue/engines'
 import brandIconDataUrl from '../assets/icon-192.png?inline'
 
 const siteStore = useSiteStore()
@@ -30,14 +30,14 @@ const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent)
 // 注意 ?inline 返回的是运行时字符串，:src 绑定不吃 vue 插件的静态 src 编译。
 const BRAND_ICON_DATA_URL = brandIconDataUrl
 
-/* ─── 品牌区液态玻璃揭示（utils/glass-logo-reveal.ts，WebGL2）───
+/* ─── 品牌区液态玻璃揭示（@motion-effects/vue/engines startEngine，WebGL2）───
  * 悬停触发：53px 浮层居中盖住 30px 图标 → tile = min(300, 53/1.75) ≈ 30px 玻璃板
  * 恰好同尺寸；CSS mask 软边圆（r20→27px）把不透明 canvas（shader alpha 恒 1）裁成
  * 只露玻璃板，不越入导航区。引擎懒创建（静止零 GPU），无 WebGL2 / reduced-motion
  * 一律维持静态图标；播完冻结终帧 → 延时淡出，引擎实例保留供下次悬停 replay。
  */
 const revealEl = ref<HTMLElement | null>(null)
-let revealEngine: GlassRevealHandle | null = null
+let revealEngine: ReturnType<typeof startEngine> = null
 let revealStarting = false
 let revealFadeTimer = 0
 let lastRevealAt = 0
@@ -74,13 +74,12 @@ function playBrandReveal() {
     if (!wrap) return
     try {
       const data = await loadLogo(BRAND_ICON_DATA_URL)
-      const handle = createGlassReveal(wrap, {
-        settings: darkGlassSettings({
-          background: '#14171c',
-          plateColor: '#05070b',
-          originalColors: true,
-        }),
-        loop: false,
+      const handle = startEngine(wrap, {
+        current: {
+          settings: { ...LOOKS.dark, background: '#14171c', plateColor: '#05070b', originalColors: true },
+          loop: false,
+          speed: 1,
+        },
       })
       if (!handle) return
       revealEngine = handle
