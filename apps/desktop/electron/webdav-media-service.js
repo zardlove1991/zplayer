@@ -49,6 +49,8 @@ function handleRequest(req, res) {
     const respHeaders = {
       'Content-Type': up.headers['content-type'] || 'application/octet-stream',
       'Accept-Ranges': up.headers['accept-ranges'] || 'bytes',
+      // 抽帧要在 canvas 读像素；仅 127.0.0.1 + token + 路径前缀校验，风险受控
+      'Access-Control-Allow-Origin': '*',
     }
     if (up.headers['content-length']) respHeaders['Content-Length'] = up.headers['content-length']
     if (up.headers['content-range']) respHeaders['Content-Range'] = up.headers['content-range']

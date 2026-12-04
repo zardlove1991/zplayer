@@ -365,6 +365,8 @@ fn serve_dav(
     let mut headers: Vec<(&str, String)> = vec![
         ("Content-Type", content_type),
         ("Accept-Ranges", "bytes".into()),
+        // 抽帧要在 canvas 读像素；仅 127.0.0.1 + token + 路径前缀校验，风险受控
+        ("Access-Control-Allow-Origin", "*".into()),
     ];
     if let Some(v) = content_range {
         headers.push(("Content-Range", v));
