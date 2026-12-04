@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // LocalPlay 网盘播放生命周期：切 tab 销毁/重挂 hls.js、fatal 错误文案、过期地址提示。
 // hls.js 用假实现（不真的解码），DriveTab 打桩，只验证父组件接线。
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
@@ -10,30 +10,24 @@ import { resetDesktopPlatformForTest, setDesktopPlatform } from '@/platform/curr
 import { DAV_PROBE_CACHE_KEY } from '@/utils/dav-content-probe'
 import { createFakePlatform } from '../../test/fake-platform'
 
-const { instances } = vi.hoisted(() => ({ instances: [] as any[] }))
-
 // 抽帧在 happy-dom 里永远等不到 video 事件，桩成立即失败，避免 15s 挂起计时器
 vi.mock('@/utils/dav-frame', () => ({ extractVideoFrame: async () => null }))
 
-vi.mock('hls.js', () => {
-  class FakeHls {
-    static isSupported = () => true
-    static Events = { ERROR: 'hlsError' }
-    static ErrorTypes = { MEDIA_ERROR: 'mediaError' }
-    loadSource = vi.fn()
-    attachMedia = vi.fn()
-    destroy = vi.fn()
-    recoverMediaError = vi.fn()
-    handlers: Record<string, (evt: unknown, data: any) => void> = {}
-    on(event: string, cb: (evt: unknown, data: any) => void) {
-      this.handlers[event] = cb
-    }
+// 全局音乐播放器整体打桩：音乐卡片只验证「交给 playSong 播直链」，不真的起音频引擎
+const musicPlayerMock = vi.hoisted(() => ({
+  musicStore: { currentSong: null as null | { id: string } },
+  playSong: vi.fn(async () => {}),
+  stopMusic: vi.fn(),
+}))
+vi.mock('@/composables/useMusicPlayer', () => ({ useMusicPlayer: () => musicPlayerMock }))
 
-    constructor() {
-      instances.push(this)
-    }
-  }
-  return { default: FakeHls }
+// 播放舞台整体打桩：DPlayer/hls.js 生命周期由 LocalPlayerStage 自己的单测覆盖，
+// 这里只验证父组件传的 URL / 类型 / 续播与错误文案接线。
+const StageStub = defineComponent({
+  name: 'LocalPlayerStage',
+  props: { url: { type: String, required: true }, seek: { type: Number, default: 0 }, kind: { type: String, default: 'auto' } },
+  emits: ['metadata', 'timeupdate', 'ended', 'error'],
+  render: () => null,
 })
 
 // DriveTab 在模块顶层读平台，必须先注入 fake 平台再动态加载 LocalPlay
@@ -45,11 +39,12 @@ const { default: LocalPlay } = await import('./LocalPlay.vue')
 beforeEach(() => {
   setActivePinia(createPinia())
 })
+afterEach(() => vi.unstubAllGlobals())
 
 const DriveStub = defineComponent({ name: 'DriveTab', emits: ['play'], render: () => null })
 
 function mountPage() {
-  return mount(LocalPlay, { global: { stubs: { DriveTab: DriveStub } } })
+  return mount(LocalPlay, { global: { stubs: { DriveTab: DriveStub, LocalPlayerStage: StageStub } } })
 }
 
 function clickTab(wrapper: ReturnType<typeof mountPage>, label: string) {
@@ -69,69 +64,70 @@ function emitPlay(wrapper: ReturnType<typeof mountPage>, kind: 'file' | 'hls' = 
 
 describe('LocalPlay 网盘播放', () => {
   beforeEach(() => {
-    instances.length = 0
     localStorage.clear()
+    musicPlayerMock.musicStore.currentSong = null
+    musicPlayerMock.playSong.mockClear()
+    musicPlayerMock.stopMusic.mockClear()
   })
 
-  it('播 HLS 时挂 hls.js；切走销毁，切回重新 attach', async () => {
+  it('网盘 HLS 交给内置 DPlayer：切 tab 卸载舞台，切回重建', async () => {
     const wrapper = mountPage()
     await clickTab(wrapper, '网盘文件')
     emitPlay(wrapper, 'hls')
     await flushPromises()
 
-    expect(instances).toHaveLength(1)
-    expect(instances[0].loadSource).toHaveBeenCalledWith(expect.stringContaining('/drive?'))
-    expect(instances[0].attachMedia).toHaveBeenCalledTimes(1)
-    expect(instances[0].attachMedia.mock.calls[0][0].tagName).toBe('VIDEO')
+    let stage = wrapper.findComponent(StageStub)
+    expect(stage.exists()).toBe(true)
+    expect(stage.props('url')).toContain('/drive?')
+    expect(stage.props('kind')).toBe('hls')
 
     await clickTab(wrapper, '本地文件')
     await flushPromises()
-    expect(instances[0].destroy).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent(StageStub).exists()).toBe(false)
 
-    // 切回网盘 tab：<video> 是新的 DOM 节点，必须重新 attach，否则黑屏
+    // 切回网盘 tab：舞台重新挂载（DPlayer 是全新实例），URL 不能丢
     await clickTab(wrapper, '网盘文件')
     await flushPromises()
-    expect(instances).toHaveLength(2)
-    expect(instances[1].attachMedia).toHaveBeenCalledTimes(1)
+    stage = wrapper.findComponent(StageStub)
+    expect(stage.exists()).toBe(true)
+    expect(stage.props('url')).toContain('/drive?')
+    expect(stage.props('kind')).toBe('hls')
   })
 
-  it('hls fatal 403 → 提示地址过期，并销毁实例', async () => {
+  it('舞台上报 403 → 提示地址过期（重新打开/重新登录网盘）', async () => {
     const wrapper = mountPage()
     await clickTab(wrapper, '网盘文件')
     emitPlay(wrapper, 'hls')
     await flushPromises()
 
-    instances[0].handlers.hlsError({}, { fatal: true, type: 'networkError', response: { code: 403 } })
+    wrapper.findComponent(StageStub).vm.$emit('error', { httpStatus: 403 })
     await flushPromises()
 
-    expect(instances[0].destroy).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('播放地址已过期')
   })
 
-  it('普通文件不加载 hls.js（直接走 <video src>）', async () => {
+  it('普通文件按直链模式交给舞台（不让 loader 盲猜 HLS）', async () => {
     const wrapper = mountPage()
     await clickTab(wrapper, '网盘文件')
     emitPlay(wrapper, 'file')
     await flushPromises()
 
-    expect(instances).toHaveLength(0)
-    expect(wrapper.find('video').attributes('src')).toContain('/drive?')
+    const stage = wrapper.findComponent(StageStub)
+    expect(stage.exists()).toBe(true)
+    expect(stage.props('kind')).toBe('direct')
+    expect(stage.props('url')).toContain('/drive?')
   })
 
-  it('hls fatal MEDIA_ERROR 最多恢复 2 次，第 3 次销毁并提示', async () => {
+  it('舞台上报解码失败 → 提示下载后播放', async () => {
     const wrapper = mountPage()
     await clickTab(wrapper, '网盘文件')
-    emitPlay(wrapper, 'hls')
+    emitPlay(wrapper, 'file')
     await flushPromises()
-    const inst = instances[0]
-    inst.handlers.hlsError({}, { fatal: true, type: 'mediaError' })
-    inst.handlers.hlsError({}, { fatal: true, type: 'mediaError' })
-    expect(inst.recoverMediaError).toHaveBeenCalledTimes(2)
-    expect(inst.destroy).not.toHaveBeenCalled()
-    inst.handlers.hlsError({}, { fatal: true, type: 'mediaError' })
+
+    wrapper.findComponent(StageStub).vm.$emit('error', { decode: true })
     await flushPromises()
-    expect(inst.destroy).toHaveBeenCalledTimes(1)
-    expect(wrapper.text()).toContain('解码')
+
+    expect(wrapper.text()).toContain('浏览器无法解码')
   })
 
   it('播过 WebDAV 再选本地文件，切到网盘 tab 不显示本地视频', async () => {
@@ -141,7 +137,7 @@ describe('LocalPlay 网盘播放', () => {
     await clickTab(wrapper, '网盘文件')
     await flushPromises()
     // 网盘 tab 没有 emitPlay，current 应为 null 或 source !== 'drive'
-    expect(wrapper.find('.lp-stage--drive video').exists()).toBe(false)
+    expect(wrapper.find('.lp-stage--drive').exists()).toBe(false)
   })
 })
 
@@ -285,6 +281,60 @@ describe('LocalPlay WebDAV 账号表单', () => {
     expect(urls).toContain('http://192.168.1.10:5005/dav/download/')
     expect(urls.some(u => u === 'http://192.168.1.10:5005/download/')).toBe(false)
     expect(wrapper.text()).not.toContain('目录读取失败')
+  })
+
+  it('同目录有同名图片时，卡片直接用代理 URL 渲染封面', async () => {
+    const xml = `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">
+    <D:response><D:href>/dav/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>
+    <D:response><D:href>/dav/movie.mp4</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>10</D:getcontentlength></D:prop></D:propstat></D:response>
+    <D:response><D:href>/dav/movie.jpg</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>5</D:getcontentlength></D:prop></D:propstat></D:response>
+  </D:multistatus>`
+    fake.legacy.respond('zplayer:webdav-media:register', () => ({ ok: true, accId: 'acc1', port: 1234, token: 'tok' }))
+    fake.legacy.respond('zplayer:fetch', () => ({ statusCode: 207, data: xml }))
+    // happy-dom 没有布局，IntersectionObserver 永不回调；走「无 IO 立即请求」路径
+    vi.stubGlobal('IntersectionObserver', undefined)
+    const wrapper = mountPage()
+    await fillDavForm(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    const card = wrapper.find('.dav-card')
+    expect(card.exists()).toBe(true)
+    expect(wrapper.find('.dav-card img').attributes('src'))
+      .toContain(`http://127.0.0.1:1234/dav?token=tok&acc=acc1&path=${encodeURIComponent('/movie.jpg')}`)
+  })
+
+  it('目录里的音乐渲染为音频卡片，点击交给全局音乐播放器（不走 <video> 舞台）', async () => {
+    const xml = `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">
+    <D:response><D:href>/dav/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>
+    <D:response><D:href>/dav/movie.mp4</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>10</D:getcontentlength></D:prop></D:propstat></D:response>
+    <D:response><D:href>/dav/song.mp3</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>9</D:getcontentlength></D:prop></D:propstat></D:response>
+  </D:multistatus>`
+    fake.legacy.respond('zplayer:webdav-media:register', () => ({ ok: true, accId: 'acc1', port: 1234, token: 'tok' }))
+    fake.legacy.respond('zplayer:fetch', () => ({ statusCode: 207, data: xml }))
+    vi.stubGlobal('IntersectionObserver', undefined)
+    const wrapper = mountPage()
+    await fillDavForm(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    const audioCard = wrapper.find('.dav-card--audio')
+    expect(audioCard.exists()).toBe(true)
+    expect(audioCard.text()).toContain('song.mp3')
+
+    await audioCard.trigger('click')
+    await flushPromises()
+
+    const proxyUrl = `http://127.0.0.1:1234/dav?token=tok&acc=acc1&path=${encodeURIComponent('/song.mp3')}`
+    expect(musicPlayerMock.playSong).toHaveBeenCalledTimes(1)
+    const [song, list] = musicPlayerMock.playSong.mock.calls[0] as any[]
+    expect(song.source).toBe('webdav')
+    expect(song.url).toBe(proxyUrl)
+    expect(song.title).toBe('song')
+    // 曲目列表 = 当前目录的全部音乐（底栏可直接切下一首）
+    expect(list).toHaveLength(1)
+    // 音乐不再占用视频舞台
+    expect(wrapper.findComponent(StageStub).exists()).toBe(false)
   })
 
   it('默认海报墙：视频渲染为卡片，切换列表后仍是行', async () => {

@@ -415,6 +415,9 @@ function hrefToPath(raw: string, resolveBase: string): string {
 /** WebDAV 文件是否大概率可播（扩展名白名单，供浏览 UI 过滤） */
 export const WEBDAV_VIDEO_EXTENSIONS = new Set(['.mp4', '.m4v', '.webm', '.mkv', '.mov', '.avi', '.ts'])
 
+/** 音乐文件白名单：NAS 的曲库目录同样应该可见、可播（<video> 元素能播纯音频）。 */
+export const WEBDAV_AUDIO_EXTENSIONS = new Set(['.mp3', '.flac', '.m4a', '.aac', '.wav', '.ogg', '.opus', '.ape', '.wma'])
+
 export async function persistWebDAVConfig(config: WebDAVConfig): Promise<void> {
   // 凭据走领域桥（Electron=主进程 userData 文件，通道与 legacy 形态逐字节一致；
   // Tauri=appData JSON；桥不可用（纯浏览器）降级 localStorage）

@@ -68,17 +68,15 @@ export function extractVideoFrame(
     const onError = () => finish(null)
 
     const onSeeked = () => {
-      const rvfc = (video as HTMLVideoElement & {
-        requestVideoFrameCallback?: (cb: () => void) => number
-      }).requestVideoFrameCallback
-      if (typeof rvfc === 'function') {
-        try {
-          rvfc.call(video, () => capture())
-          return
-        }
-        catch { /* 回退到立即绘制 */ }
+      // 不能用 requestVideoFrameCallback：抽帧的 <video> 是隐藏且暂停的，
+      // 元素不进合成器、不会呈现新帧，rVFC 在真实 Chromium 里永远不回调，
+      // 只会拖到 15s 超时（表现为媒体墙永远只有图标、没有首帧）。
+      // seeked 触发时目标帧已解码，直接绘制即可。
+      if (video.readyState >= 2) {
+        capture()
+        return
       }
-      capture()
+      video.addEventListener('loadeddata', capture, { once: true })
     }
 
     const onLoaded = () => {
@@ -92,9 +90,15 @@ export function extractVideoFrame(
     video.muted = true
     video.preload = 'metadata'
     video.crossOrigin = 'anonymous'
-    video.style.display = 'none'
+    // 不用 display:none：部分 Chromium 版本对不可见媒体节流解码。
+    // 移出视口 + 透明 + 1px 足以隐藏，同时保留正常解码路径。
     video.style.position = 'fixed'
     video.style.left = '-9999px'
+    video.style.top = '0'
+    video.style.width = '1px'
+    video.style.height = '1px'
+    video.style.opacity = '0'
+    video.style.pointerEvents = 'none'
     document.body.appendChild(video)
 
     timer = setTimeout(() => finish(null), timeoutMs)

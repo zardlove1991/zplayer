@@ -258,8 +258,10 @@ function createPlayer() {
     if (options.resumePosition && options.resumePosition > 0)
       musicStore.setResumePosition(options.resumePosition)
 
-   // 0. 离线优先：检查本地缓存
-   let streamUrl = ''
+   // 0. 自带直链优先（本地文件 / WebDAV 等）：没有 adapter 可取流，也绝不能
+   //    走跨源搜索——这类 source（如 webdav）本来就不在音乐源注册表里。
+   const isDirectUrl = !!song.url
+   let streamUrl = song.url || ''
    let lyricSong: MusicSong = song
     if (downloadStore.isDownloaded(song)) {
       // P1: 验证本地文件确实存在，缓存目录可能被手动清理
@@ -345,8 +347,11 @@ function createPlayer() {
       const resumePos = options.resumePosition
       if (resumePos && resumePos > 0)
         nextTick(() => engine.seek(resumePos))
-      historyStore.add(song)
-      scheduleDataSync()
+      // 直链歌曲（本地/WebDAV）的 URL 带会话 token，写进历史只会留下失效地址
+      if (!isDirectUrl) {
+        historyStore.add(song)
+        scheduleDataSync()
+      }
 
       // 更新 Media Session 元数据
       updateMediaSession(song, true)
@@ -357,12 +362,15 @@ function createPlayer() {
       musicStore.setPlaying(false)
     }
 
-    // 5. 歌词：实际播放源优先，取不到时自动跨源搜索同名歌的歌词
-    fetchLyricsWithFallback(lyricSong)
-      .then((lyric) => {
-        if (requestId === playbackRequestSeq) musicStore.setLyric(lyric.rawLrc, lyric.translation, lyric.yrc)
-      })
-      .catch(() => {})
+    // 5. 歌词：实际播放源优先，取不到时自动跨源搜索同名歌的歌词。
+    //    直链歌曲没有可检索的音乐源，跳过（否则会对 'webdav' 发一堆无意义的搜索请求）。
+    if (!isDirectUrl) {
+      fetchLyricsWithFallback(lyricSong)
+        .then((lyric) => {
+          if (requestId === playbackRequestSeq) musicStore.setLyric(lyric.rawLrc, lyric.translation, lyric.yrc)
+        })
+        .catch(() => {})
+    }
   }
 
   async function togglePlay() {

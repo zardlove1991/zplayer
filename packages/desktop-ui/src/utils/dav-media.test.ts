@@ -49,12 +49,28 @@ describe('sidecar', () => {
     expect(pickSidecarImage('The.Matrix.Reloaded.2003.1080p.mp4', siblings)?.name)
       .toBe('The.Matrix.Reloaded.jpg')
   })
+  it('刮削器风格的「片名 - poster.jpg」也认，poster 优先于 fanart', () => {
+    const siblings = [entry('Interstellar (2014) - fanart.jpg'), entry('Interstellar (2014) - poster.jpg')]
+    expect(pickSidecarImage('Interstellar (2014).mkv', siblings)?.name)
+      .toBe('Interstellar (2014) - poster.jpg')
+    expect(pickSidecarImage('Interstellar.2014.1080p.BluRay.mkv', siblings)?.name)
+      .toBe('Interstellar (2014) - poster.jpg')
+  })
+  it('同名主体 + 后缀装饰（movie-poster / movie.fanart）', () => {
+    expect(pickSidecarImage('movie.mkv', [entry('movie-poster.jpg')])?.name).toBe('movie-poster.jpg')
+    expect(pickSidecarImage('movie.mkv', [entry('movie.fanart.jpg')])?.name).toBe('movie.fanart.jpg')
+  })
 })
 
 describe('isThumbableVideo', () => {
-  it('只放行 <video> 能解码的格式', () => {
+  it('放行 Chromium 实测可解的封装（mkv 可用），TS / AVI 排除', () => {
     expect(isThumbableVideo('A.MP4')).toBe(true)
-    expect(isThumbableVideo('A.mkv')).toBe(false)
+    // 实测 Chromium（Electron 同源）能 demux Matroska 里的 H.264，所以 mkv 放行；
+    // 能否解出画面取决于内部编码（HEVC 等解不了时抽帧失败会自动落回图标）。
+    expect(isThumbableVideo('A.mkv')).toBe(true)
+    // TS 只有在 URL 以 .ts 结尾时才被 Chromium 选中 demuxer；我们的代理 URL 是
+    // /dav?path=/x.ts，扩展名在 query 里，会直接 MEDIA_ERR_SRC_NOT_SUPPORTED，故不放行。
+    expect(isThumbableVideo('A.ts')).toBe(false)
     expect(isThumbableVideo('A.avi')).toBe(false)
   })
 })

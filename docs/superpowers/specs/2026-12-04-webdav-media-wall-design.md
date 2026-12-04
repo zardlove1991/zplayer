@@ -26,6 +26,14 @@ NAS 里的影视资源看起来像一堆文件名；同时非视频文件被过�
 - 卡片信息：文件名（始终作为主标题，避免刮错标题误导）、TMDB 命中时的年份/评分、
   文件大小与扩展名。
 - 空目录（递归无视频）在目录列表加载后异步确认并隐藏；提供「显示空目录」开关。
+  音乐文件同样算「有内容」——纯曲库目录不能因为没视频被误藏。
+- 音乐文件（mp3/flac/m4a…）单独渲染为音频卡片，点开交给**项目内置音乐播放器**
+  （`useMusicPlayer` → 底栏 `FooterPlayer`），不再用裸 `<video>`/`<audio>` 播代理流；
+  音频不进入 TMDB/抽帧管线，也不走在线源歌词/跨源搜索。
+- 视频播放统一用 `LocalPlayerStage`（内置 DPlayer + `createDPlayerLoader`），
+  与主播放页同一套控件/音量/全屏手感；不再在页面里手写 `<video controls>`。
+- 海报墙网格行高必须 `grid-auto-rows: max-content`：卡片高度由 `aspect-ratio`
+  决定，窄窗时默认 auto 行会被压缩到小于卡片高度，导致卡片上下叠压。
 - 所有网络请求（TMDB、抽帧、空目录探测）都必须可取消，切目录后不再回填旧结果。
 - 失败一律降级，不阻塞浏览、不弹错误。
 
@@ -41,7 +49,9 @@ NAS 里的影视资源看起来像一堆文件名；同时非视频文件被过�
 
 - WebDAV 无缩略图 API，图片与视频帧都必须经现有本地流代理
   `http://127.0.0.1:<port>/dav?token&acc&path=` 读取（代理补 Basic 认证）。
-- `<video>` 能解码的格式有限（mp4/m4v/webm/mov）；mkv/avi/ts 抽帧会失败，直接走图标。
+- `<video>` 能解码的格式有限：Chromium 实测 mp4/m4v/webm/mov/mkv（Matroska 里的
+  H.264）可抽帧，AVI 不支持；TS 只有 URL 以 `.ts` 结尾才选 demuxer，而代理 URL 的
+  扩展名在 query 里，故不排抽帧。HEVC 等解不了的编码抽帧返回 null，落回图标。
 - 抽帧要用 canvas 读像素，需要代理响应带 `Access-Control-Allow-Origin`，
   视频元素设 `crossOrigin="anonymous"`，否则 canvas 被污染、`toDataURL` 抛错。
 - TMDB Key 可选（设置页已有 `settingStore.tmdbApiKey`）；无 Key/未命中时静默跳过。
@@ -74,9 +84,11 @@ NAS 里的影视资源看起来像一堆文件名；同时非视频文件被过�
   - 去噪后为空则回退文件名主干。
   - 复用 `@zplayer/shared/torrent-search` 的 `parseReleaseName` 只做年份兜底，
     但季集/质量标签必须在调用前清掉（它不处理这些）。
-- `THUMB_VIDEO_EXTENSIONS`：能抽帧的扩展名（`.mp4 .m4v .webm .mov`）。
+- `THUMB_VIDEO_EXTENSIONS`：能抽帧的扩展名（`.mp4 .m4v .webm .mov .mkv`）。
 - `SIDECAR_IMAGE_EXTENSIONS`：`.jpg .jpeg .png .webp`。
-- `pickSidecarImage(videoName, siblingNames)`：同名图片 → `poster.*` → `folder.*` → `cover.*`；
+- `pickSidecarImage(videoName, siblingNames)`：同名图片 → 刮削器命名图
+  （`片名 (年份) - poster.jpg` / `movie-fanart.jpg`，poster 优先于 fanart）
+  → 最长前缀 → 解析片名 → `poster.*` → `folder.*` → `cover.*`；
   返回同目录兄弟文件中的匹配名（大小写不敏感）。
 - `cacheKeyOf(accId, path)` 等辅助。
 
@@ -125,8 +137,11 @@ NAS 里的影视资源看起来像一堆文件名；同时非视频文件被过�
 - 懒创建单个隐藏 `<video muted preload="metadata" crossOrigin="anonymous">`，
   `src` = 流代理 URL（复用 `playDav` 的 URL 构造，抽成 `davProxyUrl(acc, fullPath)`）。
 - `loadedmetadata` → `currentTime = clamp(duration * 0.15, 3, 30)`；
-  `seeked`（或 `requestVideoFrameCallback`）→ 画到 320×180 canvas →
-  `toDataURL('image/jpeg', 0.72)`。
+  `seeked` → 画到 320×180 canvas → `toDataURL('image/jpeg', 0.72)`。
+  **不要用 `requestVideoFrameCallback`**：抽帧的 `<video>` 是隐藏且暂停的，元素不进
+  合成器、不会呈现新帧，rVFC 在真实 Chromium 里永远不回调，只会拖到 15s 超时
+  （2026-12-05 实测：媒体墙因此对所有视频都只显示图标）。`seeked` 触发时目标帧已解码，
+  直接 `drawImage` 即可。元素用移出视口 + 透明 + 1px 隐藏，不用 `display:none`。
 - 超时 15 s / `error` / 解码失败 → 该卡进入图标态，不重试。
 - 结束后清空 `src` 并 `load()`，避免媒体资源常驻。
 - 代理服务补 CORS（**Electron + Tauri 双壳同步**）：
@@ -173,7 +188,8 @@ browseDav(path, { forceProbe? })
   → 渲染卡片（全部无图）
   → 后台：probeHasVideo(本次列表的全部子目录，共享预算) → 只隐去 has=false
   → 可见卡片：sidecar → tmdbSearch → 抽帧 → 图标
-  → 点击卡片 → playDav (既有)
+  → 点击视频卡片 → playDav → LocalPlayerStage（DPlayer，kind='direct'）
+  → 点击音频卡片 → playDavAudio → useMusicPlayer.playSong(song.url) + 目录曲目列表
 ```
 
 ### 7. 涉及文件
@@ -184,12 +200,19 @@ browseDav(path, { forceProbe? })
 - `packages/desktop-ui/src/utils/dav-content-probe.ts`
 - `packages/desktop-ui/src/composables/useDavMediaWall.ts`
 - `packages/desktop-ui/src/components/dav/DavMediaCard.vue`
+- `packages/desktop-ui/src/components/local/LocalPlayerStage.vue`（DPlayer 播放舞台）
 - 对应单测
 
 修改：
 
 - `packages/desktop-ui/src/views/LocalPlay.vue`：工具条、网格视图、空目录显隐接线、
+  播放舞台接线（视频 → DPlayer；音频 → 全局音乐播放器）、
   「刷新目录 / 重新连接」传 `forceProbe`。
+- `packages/app-core/src/utils/createDPlayerLoader.ts`：新增 `kind`（auto/direct/hls），
+  代理 URL 无扩展名时由调用方告知播放类型。
+- `packages/shared/src/music/adapters/types.ts`：`MusicSong.url` 可选直链。
+- `packages/desktop-ui/src/composables/useMusicPlayer.ts`：直链歌曲直接起播，
+  跳过 adapter / 跨源兜底 / 歌词搜索 / 历史（token 会过期）。
 - `apps/desktop/electron/webdav-media-service.js`：CORS 头。
 - `apps/desktop-tauri/src-tauri/src/media_cmd.rs`：`serve_dav` 成功响应加 CORS 头。
 - `packages/desktop-ui/src/views/LocalPlay.test.ts`：视图切换 / 空目录隐藏回归。
@@ -199,7 +222,8 @@ browseDav(path, { forceProbe? })
 - TMDB 无 Key、网络失败、429：静默跳过，走抽帧/图标。
 - 文件名解析不出可用标题：跳过 TMDB。
 - sidecar 图片读取 401/404：`img.onerror` → 下一级。
-- mkv/avi/ts：不排抽帧，直接用图标（避免必然失败的网络请求）。
+- avi / ts（以及 mkv 里的 HEVC 等 Chromium 解不了的编码）：不排抽帧或抽帧失败，
+  直接用图标（避免必然失败的网络请求）。
 - 抽帧 / 探测在应用切到其他 tab 或换目录后不再回填。
 - 目录项很多（>200）时网格分批渲染？**v1 不虚拟化**，沿用现有一次渲染；
   如果实测卡顿再补（记为已知限制）。
@@ -213,7 +237,11 @@ browseDav(path, { forceProbe? })
   出错 fail-open。
 - `useDavMediaWall.test.ts`：取图优先级与代际取消（TMDB/抽帧打桩）。
 - `LocalPlay.test.ts`：切换到海报墙渲染卡片；空目录探测后隐藏；
-  「显示空目录」开关恢复展示；「刷新目录」强制重探覆盖缓存。
+  「显示空目录」开关恢复展示；「刷新目录」强制重探覆盖缓存；
+  舞台 URL/类型接线与错误文案；音频卡片交给 `playSong`（不占视频舞台）。
+- `LocalPlayerStage.test.ts`：loader 参数（url/kind/seek）、续播 seek、
+  timeupdate/ended/error 转发、媒体错误恢复上限、换片/卸载销毁。
+- `useMusicPlayer.test.ts`：`song.url` 直链起播，不走 adapter / 跨源 / 歌词。
 - 手工验收：真实 NAS 一个影视目录 + 一个混杂目录；Electron 与 Tauri 双壳各验一次抽帧。
 
 ## 已定的实现取舍（builder 可执行）

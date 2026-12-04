@@ -5,7 +5,8 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 const props = withDefaults(defineProps<{
   entry: WebDAVDirEntry
-  kind: 'dir' | 'video'
+  /** audio 只显示音乐图标，不进取图管线（TMDB/抽帧对纯音频无意义）。 */
+  kind: 'dir' | 'video' | 'audio'
   info?: WallMediaInfo
   active?: boolean
 }>(), { active: false })
@@ -78,7 +79,7 @@ onUnmounted(() => {
     ref="root"
     type="button"
     class="dav-card"
-    :class="{ 'dav-card--dir': kind === 'dir', 'dav-card--active': active }"
+    :class="{ 'dav-card--dir': kind === 'dir', 'dav-card--audio': kind === 'audio', 'dav-card--active': active }"
     :title="entry.name"
     @click="emit('open')"
   >
@@ -94,6 +95,11 @@ onUnmounted(() => {
       <span v-else class="dav-card-icon" :class="`dav-card-icon--${kind}`">
         <svg v-if="kind === 'dir'" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2h8A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5v-11Z" />
+        </svg>
+        <svg v-else-if="kind === 'audio'" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 18V5l11-2v13" />
+          <circle cx="6" cy="18" r="3" />
+          <circle cx="17" cy="16" r="3" />
         </svg>
         <svg v-else viewBox="0 0 24 24" aria-hidden="true">
           <rect x="3" y="5" width="18" height="14" rx="2" />
@@ -171,6 +177,11 @@ onUnmounted(() => {
 .dav-card-icon--dir {
   background: linear-gradient(160deg, #2a2b24, #171812);
   color: rgb(255 214 120 / 42%);
+}
+
+.dav-card-icon--audio {
+  background: linear-gradient(160deg, #262230, #15131a);
+  color: rgb(178 156 255 / 52%);
 }
 
 .dav-card-overlay {

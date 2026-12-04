@@ -359,6 +359,27 @@ describe('useMusicPlayer 门面（睡眠定时器 / pauseForTts / stopForSleep /
     expect((globalThis as any).navigator.mediaSession.playbackState).toBe('playing')
   })
 
+  it('playSong：song.url 直链直接起播，不走 adapter / 跨源 / 歌词', async () => {
+    const p = useMusicPlayer()
+    vi.mocked(getMusicAdapter).mockClear()
+    vi.mocked(tryCrossSource).mockClear()
+    vi.mocked(fetchLyricsWithFallback).mockClear()
+    const song: any = {
+      ...makeSong(),
+      id: 'dav:acc1:/song.mp3',
+      source: 'webdav',
+      url: 'http://127.0.0.1:1234/dav?token=t&path=%2Fsong.mp3',
+    }
+
+    await p.playSong(song, [song])
+
+    expect(fakeEngine.loadAudio).toHaveBeenCalledWith(song.url)
+    // 直链歌曲没有音乐源可取流 / 兜底 / 搜歌词——乱搜只会白打网络
+    expect(getMusicAdapter).not.toHaveBeenCalled()
+    expect(tryCrossSource).not.toHaveBeenCalled()
+    expect(fetchLyricsWithFallback).not.toHaveBeenCalled()
+  })
+
   it('nudgeVolume 外部音量走 user 因子（musicStore.volume）——引擎空间直写塌缩回归锁', () => {
     useMusicPlayer()
     musicStoreMock.volume = 0.8

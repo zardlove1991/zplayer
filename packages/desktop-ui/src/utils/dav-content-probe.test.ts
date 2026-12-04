@@ -30,6 +30,13 @@ describe('createVideoProbe', () => {
     expect(r.get('/B')).toBe('none')
   })
 
+  it('目录里只有音乐也算有内容，不能藏', async () => {
+    const musicTree: Record<string, any[]> = { '/M': [file('song.flac'), file('cover.jpg')] }
+    const probe = createVideoProbe({ list: async p => musicTree[p] ?? [] })
+    const r = await probe.probe(['/M'])
+    expect(r.get('/M')).toBe('has')
+  })
+
   it('触到深度上限 → unknown（不能误藏深目录）', async () => {
     const deep: Record<string, any[]> = {
       '/X': [file('Y', true)],

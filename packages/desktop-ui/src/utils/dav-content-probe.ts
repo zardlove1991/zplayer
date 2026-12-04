@@ -1,7 +1,7 @@
 // WebDAV 空目录探测：递归确认目录内是否有视频，限深、限次、可取消。
 // 判定必须是 fail-open：只有「深度/预算内完整枚举且无视频」才返回 none，
 // 任何不确定（深度截断、预算耗尽、出错、取消）都是 unknown（保留显示）。
-import { WEBDAV_VIDEO_EXTENSIONS } from './webdav'
+import { WEBDAV_AUDIO_EXTENSIONS, WEBDAV_VIDEO_EXTENSIONS } from './webdav'
 
 export type DavVideoState = 'has' | 'none' | 'unknown'
 
@@ -18,7 +18,9 @@ export interface VideoProbeOptions {
 
 export interface DavProbeCacheEntry { has: boolean | null; at: number }
 
-export const DAV_PROBE_CACHE_KEY = 'zplayer:dav:dir-videos:v1'
+// v2：判定从「有没有视频」改成「有没有可播内容（视频或音乐）」，v1 的 none 结论
+// 会把纯曲库目录误藏 24h，换 key 让旧结论整体作废。
+export const DAV_PROBE_CACHE_KEY = 'zplayer:dav:dir-videos:v2'
 export const PROBE_NONE_TTL_MS = 86_400_000
 export const PROBE_UNKNOWN_TTL_MS = 600_000
 
@@ -57,11 +59,14 @@ function childPathOf(parent: string, entry: ProbeListEntry): string {
   return joinPath(parent, entry.name)
 }
 
-function hasVideo(entries: ProbeListEntry[]): boolean {
+/** 目录里是否有可播内容：视频或音乐都算（纯曲库目录不能被当成空目录藏掉）。 */
+function hasPlayableContent(entries: ProbeListEntry[]): boolean {
   return entries.some((entry) => {
     if (entry.isDir) return false
     const i = entry.name.lastIndexOf('.')
-    return i >= 0 && WEBDAV_VIDEO_EXTENSIONS.has(entry.name.slice(i).toLowerCase())
+    if (i < 0) return false
+    const ext = entry.name.slice(i).toLowerCase()
+    return WEBDAV_VIDEO_EXTENSIONS.has(ext) || WEBDAV_AUDIO_EXTENSIONS.has(ext)
   })
 }
 
@@ -124,7 +129,7 @@ export function createVideoProbe(opts: VideoProbeOptions): {
               return
             }
             if (st.result) return
-            if (hasVideo(entries)) {
+            if (hasPlayableContent(entries)) {
               finish(task.root, 'has')
               return
             }

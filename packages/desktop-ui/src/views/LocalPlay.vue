@@ -2,7 +2,7 @@
 // 本地播放（三 tab）：本地文件 / WebDAV 网盘 / 网盘文件
 // 本地与 WebDAV 走主进程 127.0.0.1 流服务（<video> 带不了 Authorization）；
 // 网盘文件由 DriveTab 注册带 Cookie 的媒体代理。视觉稿：zplayer.pen 本地播放两帧。
-import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { NSelect } from 'naive-ui'
 import {
   AlertCircleOutline,
@@ -17,6 +17,7 @@ import {
   GridOutline,
   ListOutline,
   LockClosedOutline,
+  MusicalNotesOutline,
   RefreshOutline,
   SearchOutline,
   ServerOutline,
@@ -24,7 +25,7 @@ import {
 } from '@vicons/ionicons5'
 import type { WebDAVConfig } from '@zplayer/shared/core'
 import { tmdbSearch, useSettingStore } from '@zplayer/shared/video'
-import { listWebDAVDir, WEBDAV_VIDEO_EXTENSIONS, type WebDAVDirEntry } from '@/utils/webdav'
+import { listWebDAVDir, WEBDAV_AUDIO_EXTENSIONS, WEBDAV_VIDEO_EXTENSIONS, type WebDAVDirEntry } from '@/utils/webdav'
 import {
   createVideoProbe,
   isProbeCacheFresh,
@@ -33,7 +34,11 @@ import {
   type DavProbeCacheEntry,
 } from '@/utils/dav-content-probe'
 import { useDavMediaWall } from '@/composables/useDavMediaWall'
+import { useMusicPlayer } from '@/composables/useMusicPlayer'
+import { pickSidecarImage } from '@/utils/dav-media'
 import DavMediaCard from '@/components/dav/DavMediaCard.vue'
+import LocalPlayerStage from '@/components/local/LocalPlayerStage.vue'
+import type { MusicSong } from '@zplayer/shared/music'
 import { getDesktopPlatform } from '@/platform/current'
 import DriveTab from './drive/DriveTab.vue'
 
@@ -45,15 +50,26 @@ interface LocalFile {
 
 const tab = ref<'local' | 'webdav' | 'drive'>('local')
 
-/** 播放源：HLS 由 hls.js 接管（src 必须留空，否则浏览器先按原生 m3u8 试一遍） */
+/** 播放源：统一交给 LocalPlayerStage（内置 DPlayer；HLS 由 loader 内部 hls.js 接管） */
 // source 决定播放区归属：三个 tab 共用 current，必须按 source 门控，否则跨 tab 串画面
-interface PlayTarget { label: string, url: string, kind?: 'file' | 'hls', source: 'local' | 'webdav' | 'drive' }
+interface PlayTarget {
+  label: string
+  url: string
+  kind?: 'file' | 'hls'
+  source: 'local' | 'webdav' | 'drive'
+  /** 内置 DPlayer 的起播类型：代理 URL 没有扩展名，必须由源文件类型决定 */
+  playerKind: 'direct' | 'hls'
+  /** 续播点（秒）；0 表示从头播 */
+  seek?: number
+}
 
 // ─── 播放进度持久化（C15 补测项：自放 <video> 此前无进度记忆，第三条「播 URL」路径）───
 // localStorage 单键多条目（LRU 50）；resumeKey 用稳定标识（本地=文件路径，WebDAV=账号+远端路径），
 // 不能用播放 URL——port/token 是会话态，跨会话会变。
 const RESUME_KEY = '__local_play_resume__'
-const videoEl = ref<HTMLVideoElement | null>(null)
+// 当前播放器实例里的 <video>（由 LocalPlayerStage 在 metadata 时回传）；
+// 不再用模板 ref —— 播放器可能因换片/切 tab 重建。
+let stageVideo: HTMLVideoElement | null = null
 let resumeKey = ''
 let lastSaveAt = 0
 
@@ -73,31 +89,31 @@ function saveResume(k: string, time: number, duration: number) {
   } catch { /* 忽略 */ }
 }
 
-function onVideoTimeUpdate() {
-  const v = videoEl.value
-  if (!v) return
+function onVideoTimeUpdate(video: HTMLVideoElement) {
   const now = Date.now()
   if (now - lastSaveAt < 5000) return // 5s 节流（与 Player.persistProgress 同节奏）
   lastSaveAt = now
-  saveResume(resumeKey, v.currentTime || 0, v.duration || 0)
+  saveResume(resumeKey, video.currentTime || 0, video.duration || 0)
 }
 
 /** 换视频 / 关页前冲刷：节流窗口内的最后几秒不丢（Player.vue onUnmounted 保存同款兜底）。 */
 function flushResume() {
-  const v = videoEl.value
+  const v = stageVideo
   if (!v || !resumeKey) return
   lastSaveAt = Date.now()
   saveResume(resumeKey, v.currentTime || 0, v.duration || 0)
 }
 
-function onVideoLoadedMetadata() {
-  const v = videoEl.value
-  if (!v) return
-  const saved = loadResumeMap()[resumeKey]
-  // 有效续播点：>30s 且未播到尾部（最后 10s 内重头，避免「看完重进卡片尾」）
-  if (saved && saved.time > 30 && (!saved.duration || saved.time < saved.duration - 10)) {
-    v.currentTime = saved.time
-  }
+/** 有效续播点：>30s 且未播到尾部（最后 10s 内重头，避免「看完重进卡片尾」）。 */
+function resumeSeekFor(key: string): number {
+  const saved = loadResumeMap()[key]
+  if (saved && saved.time > 30 && (!saved.duration || saved.time < saved.duration - 10)) return saved.time
+  return 0
+}
+
+/** LocalPlayerStage 在 metadata 后回传真实 video 元素，进度保存与冲刷都以它为准。 */
+function onVideoMetadata(video: HTMLVideoElement) {
+  stageVideo = video
 }
 
 // ─── 本地 tab ───
@@ -106,7 +122,6 @@ const folder = ref('')
 const current = ref<PlayTarget | null>(null)
 /** 当前播放的本地文件（用于路径 / 大小 / 格式元信息条） */
 const currentLocal = ref<LocalFile | null>(null)
-const videoSrc = computed(() => (current.value?.kind === 'hls' ? undefined : current.value?.url))
 const busy = ref(false)
 const hint = ref('')
 /** 播放期错误（地址过期 / 403 / 解码失败）；与 tab 内提示分开，跟着播放器显示 */
@@ -171,10 +186,19 @@ function playLocal(file: LocalFile) {
   const t = lastToken.value
   if (!p || !t) return
   flushResume() // 上一条视频节流窗口内的尾巴落盘
+  stageVideo = null
   playError.value = ''
+  // 视频起播时停掉全局音乐播放器（两者同时出声会叠音）
+  if (musicPlayer.musicStore.currentSong) musicPlayer.stopMusic()
   currentLocal.value = file
   resumeKey = `local:${file.path}`
-  current.value = { label: folder.value ? `${folder.value} · ${file.name}` : file.name, url: `http://127.0.0.1:${p}/media?token=${t}&path=${encodeURIComponent(file.path)}`, source: 'local' }
+  current.value = {
+    label: folder.value ? `${folder.value} · ${file.name}` : file.name,
+    url: `http://127.0.0.1:${p}/media?token=${t}&path=${encodeURIComponent(file.path)}`,
+    source: 'local',
+    playerKind: 'direct',
+    seek: resumeSeekFor(resumeKey),
+  }
 }
 
 // ─── WebDAV tab ───
@@ -239,7 +263,12 @@ const davPath = ref('/')
 const davLoading = ref(false)
 
 const davActive = computed(() => davAccounts.value.find(a => a.accId === davActiveId.value) ?? null)
-const davVideoEntries = computed(() => davEntries.value.filter(e => !e.isDir && WEBDAV_VIDEO_EXTENSIONS.has(e.name.slice(e.name.lastIndexOf('.')).toLowerCase())))
+const davExtOf = (name: string): string => {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? name.slice(dot).toLowerCase() : ''
+}
+const davVideoEntries = computed(() => davEntries.value.filter(e => !e.isDir && WEBDAV_VIDEO_EXTENSIONS.has(davExtOf(e.name))))
+const davAudioEntries = computed(() => davEntries.value.filter(e => !e.isDir && WEBDAV_AUDIO_EXTENSIONS.has(davExtOf(e.name))))
 const davDirEntries = computed(() => davEntries.value.filter(e => e.isDir))
 
 // ─── 媒体墙视图状态（持久化视图模式 / 空目录开关）───
@@ -270,6 +299,8 @@ const davVisibleDirEntries = computed(() => {
 })
 
 const settingStore = useSettingStore()
+// WebDAV 目录里的音乐交给全局音乐播放器（底栏 FooterPlayer），不再用 <video> 裸播
+const musicPlayer = useMusicPlayer()
 
 /** <video> 带不了 Authorization，统一走本机流代理 */
 function davProxyUrl(acc: DavAccount, fullPath: string): string {
@@ -288,7 +319,55 @@ const davWall = useDavMediaWall({
 function isDavEntryActive(entry: WebDAVDirEntry): boolean {
   const acc = davActive.value
   if (!acc) return false
+  // 音乐在全局播放器里播：高亮跟当前歌曲走，而不是视频舞台的 current
+  if (WEBDAV_AUDIO_EXTENSIONS.has(davExtOf(entry.name))) {
+    return musicPlayer.musicStore.currentSong?.id === davAudioId(acc, entry)
+  }
   return current.value?.label === `${acc.name || acc.url} · ${entry.name}`
+}
+
+/** 直链歌曲 id：账号 + 相对路径，避免与在线音乐源的 id 撞车 */
+function davAudioId(acc: DavAccount, entry: WebDAVDirEntry): string {
+  return `dav:${acc.accId}:${entry.href.replace(/\/+$/, '')}`
+}
+
+/**
+ * WebDAV 音乐 → MusicSong。source 用 'webdav'（不在音乐源注册表里），
+ * url 是带会话 token 的本机流代理地址，playSong 会直接用它起播。
+ * 封面优先取同目录 sidecar（同名图 / cover / folder / poster）。
+ */
+function davAudioSong(acc: DavAccount, entry: WebDAVDirEntry): MusicSong {
+  const full = entry.href.replace(/\/+$/, '')
+  const coverEntry = pickSidecarImage(entry.name, davEntries.value)
+  const folderName = davPath.value.replace(/^\/+|\/+$/g, '').split('/').pop() || ''
+  return {
+    id: davAudioId(acc, entry),
+    title: entry.name.replace(/\.[^.]+$/, ''),
+    artist: folderName || 'WebDAV',
+    album: acc.name || acc.url,
+    cover: coverEntry ? davProxyUrl(acc, coverEntry.href.replace(/\/+$/, '')) : '',
+    duration: 0,
+    source: 'webdav',
+    url: davProxyUrl(acc, full),
+  }
+}
+
+/** 点音频卡片：用全局音乐播放器播放当前目录的整张曲目列表，底栏接管进度/切歌。 */
+function playDavAudio(entry: WebDAVDirEntry) {
+  const acc = davActive.value
+  if (!acc) return
+  if (!acc.port) {
+    davHint.value = 'WebDAV 播放需要桌面流服务，此版本暂未开放'
+    return
+  }
+  flushResume()
+  stageVideo = null
+  current.value = null
+  currentLocal.value = null
+  playError.value = ''
+  const list = davAudioEntries.value.map(e => davAudioSong(acc, e))
+  const target = list.find(song => song.id === davAudioId(acc, entry)) ?? davAudioSong(acc, entry)
+  void musicPlayer.playSong(target, list)
 }
 const davHost = computed(() => {
   try { return new URL(davActive.value?.url || '').host } catch { return davActive.value?.url || '' }
@@ -572,6 +651,11 @@ function davUp() {
 }
 
 function playDav(entry: WebDAVDirEntry) {
+  // 音乐走全局音乐播放器，视频/其它才进播放舞台
+  if (WEBDAV_AUDIO_EXTENSIONS.has(davExtOf(entry.name))) {
+    playDavAudio(entry)
+    return
+  }
   const acc = davActive.value
   if (!acc) return
   // P4 审核 P1：legacy 流服务（webdav-media:register）未接线时 acc.port=0，拼出的
@@ -581,26 +665,21 @@ function playDav(entry: WebDAVDirEntry) {
     return
   }
   flushResume() // 上一条视频节流窗口内的尾巴落盘
+  stageVideo = null
   playError.value = ''
+  // 视频起播时停掉全局音乐播放器（两者同时出声会叠音）
+  if (musicPlayer.musicStore.currentSong) musicPlayer.stopMusic()
   currentLocal.value = null
   // 条目 href 已相对账号 URL（含账号远程子目录），不能再拼 acc.remotePath，否则路径重复
   const full = entry.href.replace(/\/+$/, '')
   resumeKey = `dav:${acc.accId}:${full}`
-  current.value = { label: `${acc.name || acc.url} · ${entry.name}`, url: davProxyUrl(acc, full), source: 'webdav' }
-}
-
-// ─── 网盘 tab（HLS 由 hls.js 接管）───
-let hls: any = null
-// 代际守卫：动态 import 期间用户可能已经切走/换片，别把旧实例挂到新 <video> 上
-let hlsSeq = 0
-// 解码失败恢复次数上限：无限 recoverMediaError 会陷入重拉死循环
-let mediaRecoveries = 0
-
-function destroyHls() {
-  hlsSeq++
-  mediaRecoveries = 0
-  try { hls?.destroy() } catch { /* 已销毁 */ }
-  hls = null
+  current.value = {
+    label: `${acc.name || acc.url} · ${entry.name}`,
+    url: davProxyUrl(acc, full),
+    source: 'webdav',
+    playerKind: 'direct',
+    seek: resumeSeekFor(resumeKey),
+  }
 }
 
 /** 403/410 多数是网盘直链过期（10 分钟级）或 Cookie 失效，文案要指向「重新打开/重新登录」 */
@@ -610,75 +689,42 @@ function describeStreamError(code?: number): string {
   return '视频加载失败，可能是地址已过期或编码不受支持'
 }
 
-function onVideoError() {
-  const err = videoEl.value?.error
-  // MediaError: 3=解码失败 4=封装/编码不受支持；HLS 的 HTTP 错误走下面的 hls.js ERROR 事件
-  playError.value = err?.code === 4
-    ? '浏览器无法解码该视频（编码或封装不受支持），请下载后播放'
-    : describeStreamError()
+/** LocalPlayerStage 的错误：decode = 浏览器解不了该编码/封装；否则按 HTTP 状态码给地址类提示。 */
+function onStageError(payload: { httpStatus?: number, decode?: boolean }) {
+  playError.value = payload.decode
+    ? '浏览器无法解码该文件（编码或封装不受支持），请下载后播放'
+    : describeStreamError(payload.httpStatus)
 }
 
-async function attachHls(url: string) {
-  const seq = ++hlsSeq
-  const video = videoEl.value
-  if (!video) return
-  try {
-    const { default: Hls } = await import('hls.js')
-    if (seq !== hlsSeq) return // 加载期间已切走
-    if (!Hls.isSupported()) {
-      playError.value = '当前环境不支持 HLS 播放'
-      return
-    }
-    const instance = new Hls()
-    hls = instance
-    instance.on(Hls.Events.ERROR, (_evt: unknown, data: { fatal?: boolean, type?: string, response?: { code?: number } }) => {
-      if (!data?.fatal) return
-      if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-        mediaRecoveries++
-        if (mediaRecoveries <= 2) {
-          instance.recoverMediaError()
-          return
-        }
-        destroyHls()
-        playError.value = '浏览器无法解码该视频（编码或封装不受支持），请下载后播放'
-        return
-      }
-      destroyHls()
-      playError.value = describeStreamError(data.response?.code)
-    })
-    instance.loadSource(url)
-    instance.attachMedia(video)
-  }
-  catch (err) {
-    if (seq !== hlsSeq) return
-    playError.value = err instanceof Error ? err.message : 'HLS 初始化失败'
-  }
-}
-
-// 换片**或切 tab** 都要重建：离开网盘 tab 时 <video> 会卸载，hls.js 继续下载/发声没意义；
-// 切回来时是新 DOM 节点，必须重新 attachMedia，否则黑屏。
-watch([() => current.value?.url, tab], async ([, newTab], [, oldTab]) => {
-  // 只在切 tab 时 flush（video 卸载、key 不变）；换片由 setter 已正确 flush，
-  // 此处再 flush 会拿旧 video 的 currentTime 存到新 resumeKey 下（审查 F2）
-  if (newTab !== oldTab) flushResume()
-  destroyHls()
+// 切 tab 时播放器随分支卸载：先把节流窗口内的最后几秒落盘，并把最新进度
+// 回写到 current.seek —— 切回来重建 DPlayer 时要从这里续播，不能用点开时的旧值。
+watch(tab, () => {
+  flushResume()
+  if (current.value && stageVideo) current.value.seek = stageVideo.currentTime || current.value.seek
+  stageVideo = null
   playError.value = ''
-  if (tab.value !== 'drive' || current.value?.kind !== 'hls' || !current.value?.url) return
-  await nextTick()
-  await attachHls(current.value.url)
 })
 
 function onDrivePlay(payload: { label: string, url: string, resumeKey: string, kind: 'file' | 'hls' }) {
   flushResume()
+  stageVideo = null
   playError.value = ''
+  // 视频起播时停掉全局音乐播放器（两者同时出声会叠音）
+  if (musicPlayer.musicStore.currentSong) musicPlayer.stopMusic()
   currentLocal.value = null
   resumeKey = payload.resumeKey
-  current.value = { label: payload.label, url: payload.url, kind: payload.kind, source: 'drive' }
+  current.value = {
+    label: payload.label,
+    url: payload.url,
+    kind: payload.kind,
+    source: 'drive',
+    playerKind: payload.kind === 'hls' ? 'hls' : 'direct',
+    seek: resumeSeekFor(payload.resumeKey),
+  }
 }
 
 onUnmounted(() => {
   flushResume()
-  destroyHls()
 })
 </script>
 
@@ -730,16 +776,15 @@ onUnmounted(() => {
     <div v-if="tab === 'local'" class="lp-local">
       <section class="lp-stage">
         <div class="lp-video-frame" :class="{ 'is-empty': current?.source !== 'local' }">
-          <video
+          <LocalPlayerStage
             v-if="current?.source === 'local'"
-            ref="videoEl"
-            :src="videoSrc"
-            controls
-            autoplay
-            class="lp-video"
+            :url="current.url"
+            :seek="current.seek ?? 0"
+            kind="direct"
+            @metadata="onVideoMetadata"
             @timeupdate="onVideoTimeUpdate"
-            @loadedmetadata="onVideoLoadedMetadata"
-            @error="onVideoError"
+            @ended="flushResume"
+            @error="onStageError"
           />
           <div v-else class="lp-stage-empty">
             <component :is="FolderOpenOutline" class="lp-empty-icon" />
@@ -943,15 +988,14 @@ onUnmounted(() => {
         </div>
 
         <div v-if="current?.source === 'webdav'" class="lp-video-frame lp-video-frame--dav">
-          <video
-            ref="videoEl"
-            :src="videoSrc"
-            controls
-            autoplay
-            class="lp-video"
+          <LocalPlayerStage
+            :url="current.url"
+            :seek="current.seek ?? 0"
+            kind="direct"
+            @metadata="onVideoMetadata"
             @timeupdate="onVideoTimeUpdate"
-            @loadedmetadata="onVideoLoadedMetadata"
-            @error="onVideoError"
+            @ended="flushResume"
+            @error="onStageError"
           />
         </div>
         <div v-if="playError" class="lp-alert">
@@ -965,7 +1009,7 @@ onUnmounted(() => {
               <component :is="ChevronBackOutline" class="lp-icon" />
             </button>
             <span class="lp-path">{{ davPath }}</span>
-            <span class="lp-count">{{ davVisibleDirEntries.length + davVideoEntries.length }} 项</span>
+            <span class="lp-count">{{ davVisibleDirEntries.length + davVideoEntries.length + davAudioEntries.length }} 项</span>
             <button
               class="lp-icon-btn"
               :title="davViewMode === 'wall' ? '列表视图' : '海报墙视图'"
@@ -999,6 +1043,14 @@ onUnmounted(() => {
               @image-error="davWall.markImageFailed(e.href)"
               @open="playDav(e)"
             />
+            <DavMediaCard
+              v-for="e in davAudioEntries"
+              :key="`a-${e.href}`"
+              :entry="e"
+              kind="audio"
+              :active="isDavEntryActive(e)"
+              @open="playDav(e)"
+            />
           </div>
 
           <div v-else class="lp-list lp-list--browser">
@@ -1026,9 +1078,24 @@ onUnmounted(() => {
                 <span class="lp-row-meta">{{ fmtSize(e.size ?? 0) }} · {{ fileExt(e.name) }}</span>
               </span>
             </button>
+            <button
+              v-for="e in davAudioEntries"
+              :key="`a-${e.href}`"
+              class="lp-row"
+              :class="{ active: isDavEntryActive(e) }"
+              @click="playDav(e)"
+            >
+              <span class="lp-thumb lp-thumb--audio">
+                <component :is="MusicalNotesOutline" class="lp-thumb-icon" />
+              </span>
+              <span class="lp-row-info">
+                <span class="lp-row-name" :title="e.name">{{ e.name }}</span>
+                <span class="lp-row-meta">{{ fmtSize(e.size ?? 0) }} · {{ fileExt(e.name) }}</span>
+              </span>
+            </button>
           </div>
 
-          <div v-if="!davLoading && !davVisibleDirEntries.length && !davVideoEntries.length" class="lp-empty-list">空目录</div>
+          <div v-if="!davLoading && !davVisibleDirEntries.length && !davVideoEntries.length && !davAudioEntries.length" class="lp-empty-list">空目录</div>
         </div>
         <div v-else class="lp-stage-empty lp-stage-empty--inline">
           <component :is="CloudOutline" class="lp-empty-icon" />
@@ -1066,15 +1133,14 @@ onUnmounted(() => {
     <div v-else class="lp-drive">
       <section v-if="current?.source === 'drive'" class="lp-stage lp-stage--drive">
         <div class="lp-video-frame lp-video-frame--dav">
-          <video
-            ref="videoEl"
-            :src="videoSrc"
-            controls
-            autoplay
-            class="lp-video"
+          <LocalPlayerStage
+            :url="current.url"
+            :seek="current.seek ?? 0"
+            :kind="current.playerKind"
+            @metadata="onVideoMetadata"
             @timeupdate="onVideoTimeUpdate"
-            @loadedmetadata="onVideoLoadedMetadata"
-            @error="onVideoError"
+            @ended="flushResume"
+            @error="onStageError"
           />
         </div>
         <div v-if="playError" class="lp-alert">
@@ -1254,7 +1320,6 @@ onUnmounted(() => {
 }
 /* 空态用面板底色 + 虚线：浅色主题下纯黑大块太突兀，播放中才铺黑 */
 .lp-video-frame.is-empty { background: var(--bg-base); border-style: dashed; border-color: var(--border-hover); }
-.lp-video { width: 100%; height: 100%; display: block; object-fit: contain; background: #000; }
 
 .lp-stage-empty {
   margin: auto;
@@ -1369,6 +1434,7 @@ onUnmounted(() => {
 }
 .lp-thumb.active { background: color-mix(in oklab, var(--accent) 22%, transparent); color: var(--accent-text); }
 .lp-thumb--folder { width: 38px; }
+.lp-thumb--audio { color: var(--el-color-primary, #63a8ff); }
 .lp-thumb-icon { width: 16px; height: 16px; }
 .lp-row-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .lp-row-name {
@@ -1566,6 +1632,9 @@ onUnmounted(() => {
 .dav-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  /* 卡片高度由 aspect-ratio 决定，但网格行默认会被压缩高度：窄窗时 auto 行
+     被压到远小于卡片高度，相邻行直接叠在一起。行高跟随内容即可。 */
+  grid-auto-rows: max-content;
   gap: 12px;
   padding: 0 14px 14px;
   overflow-y: auto;

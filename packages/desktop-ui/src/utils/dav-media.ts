@@ -2,8 +2,14 @@
 // 解析目标只有一个：把 release 风格的文件名还原成能交给 TMDB 搜索的「片名 + 年份」。
 import type { WebDAVDirEntry } from './webdav'
 
-/** <video> 能直接解码、可以抽帧的格式（mkv/avi/ts 会解码失败，不排抽帧）。 */
-export const THUMB_VIDEO_EXTENSIONS: ReadonlySet<string> = new Set(['.mp4', '.m4v', '.webm', '.mov'])
+/**
+ * 尝试抽帧的封装格式。Chromium（Electron 同源）实测能 demux Matroska 里的 H.264，
+ * 所以 mkv 也放行；AVI 直接 MEDIA_ERR_SRC_NOT_SUPPORTED。TS 虽然本身能解，但
+ * Chromium 只在 URL 以 .ts 结尾时才选 demuxer，而代理 URL 的扩展名在 query 里
+ * （/dav?path=/x.ts），必然失败，故排除。
+ * 放行只是「可以试」，内部编码解不了时 extractVideoFrame 返回 null，卡片落回图标。
+ */
+export const THUMB_VIDEO_EXTENSIONS: ReadonlySet<string> = new Set(['.mp4', '.m4v', '.webm', '.mov', '.mkv'])
 
 const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(['.jpg', '.jpeg', '.png', '.webp'])
 
@@ -67,21 +73,51 @@ export function parseMediaName(filename: string): { title: string, year?: string
   return parsed
 }
 
+/** 刮削器给封面图加的后缀：`Movie - poster.jpg` / `movie-fanart.jpg` / `movie.thumb.jpg`。 */
+const SIDECAR_DECOR_RE = /[-_. ](poster|cover|folder|thumb|fanart|backdrop|landscape|banner)$/
+/** 同一个主体有多张图时的取舍顺序：竖版海报优先，横版背景图垫底。 */
+const SIDECAR_DECOR_ORDER = ['poster', 'cover', 'folder', 'thumb', 'fanart', 'backdrop', 'landscape', 'banner']
+
+/** 去掉刮削器后缀后的图片主体名；没有后缀返回 null（`poster.jpg` 这类通用图不算）。 */
+function decoratedBaseOf(name: string): { base: string, decor: string } | null {
+  const stem = stemOf(name).toLowerCase()
+  const m = stem.match(SIDECAR_DECOR_RE)
+  if (!m || !m[1] || m.index === undefined) return null
+  // `Movie (2014) - poster` 去掉后缀后还残留 " -"，一并清掉
+  return { base: stem.slice(0, m.index).replace(/[-_.\s]+$/, ''), decor: m[1] }
+}
+
 /**
- * 同一目录里为视频找封面图：同名图 → poster.* → folder.* → cover.*。
+ * 同一目录里为视频找封面图：同名图 → 刮削器命名图 → 最长前缀 → 解析片名 → poster/folder/cover。
  * 只认图片扩展名、跳过目录项；返回条目本身（href 可直接拼流代理 URL）。
  */
 export function pickSidecarImage(videoName: string, siblings: WebDAVDirEntry[]): WebDAVDirEntry | null {
   const stem = stemOf(videoName).toLowerCase()
   // release 风格文件名（A.2014.1080p.mp4）与简单封面图（A.jpg）按解析出的片名匹配
-  const title = parseMediaName(videoName).title.toLowerCase()
+  const parsed = parseMediaName(videoName)
+  const title = parsed.title.toLowerCase()
   const images = siblings.filter(e => !e.isDir && IMAGE_EXTENSIONS.has(extensionOf(e.name)))
   const byStem = (want: string) => images.find(e => stemOf(e.name).toLowerCase() === want)
+
+  // 刮削器给每部片生成的封面：主体名可能是原文件名、也可能被规范成「片名 (年份)」。
+  // tinyMediaManager / Kodi 常见 `Interstellar (2014) - poster.jpg`，Emby 常见 `movie-poster.jpg`。
+  const keys = new Set<string>([stem, title])
+  if (parsed.year) {
+    keys.add(`${title} (${parsed.year})`)
+    keys.add(`${title}.${parsed.year}`)
+    keys.add(`${title} ${parsed.year}`)
+  }
+  const decorated = images
+    .map(e => ({ entry: e, info: decoratedBaseOf(e.name) }))
+    .filter((x): x is { entry: WebDAVDirEntry, info: { base: string, decor: string } } =>
+      !!x.info && keys.has(x.info.base))
+    .sort((a, b) => SIDECAR_DECOR_ORDER.indexOf(a.info.decor) - SIDECAR_DECOR_ORDER.indexOf(b.info.decor))[0]?.entry
+
   // 图片基名是视频基名的前缀（以 .- _ 空格 等分隔符断开），视为同一片的封面。
   // 取最长前缀：Show.S01E01.jpg 优先于 Show.jpg，Matrix.Reloaded 优先于 Matrix。
   const prefixMatch = images
     .map(e => ({ entry: e, base: stemOf(e.name).toLowerCase() }))
     .filter(({ base }) => base.length > 0 && ['.', ' ', '-', '_'].some(sep => stem.startsWith(`${base}${sep}`)))
     .sort((a, b) => b.base.length - a.base.length)[0]?.entry
-  return byStem(stem) ?? prefixMatch ?? byStem(title) ?? byStem('poster') ?? byStem('folder') ?? byStem('cover') ?? null
+  return byStem(stem) ?? decorated ?? prefixMatch ?? byStem(title) ?? byStem('poster') ?? byStem('folder') ?? byStem('cover') ?? null
 }

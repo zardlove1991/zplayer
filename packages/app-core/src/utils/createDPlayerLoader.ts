@@ -121,6 +121,13 @@ export interface CreateDPlayerLoaderOptions {
   onEndedAutoPlayNext?: OnEndedAutoPlayNext
   /** 端管理的 session token（拒过期回调） */
   sessionToken: number
+  /**
+   * 播放类型提示。默认 'auto'（按 URL 扩展名猜）。
+   * 本地文件 / WebDAV 的代理 URL 不带扩展名（`/dav?...`），猜不出来时必须显式告知：
+   * - 'direct'：普通文件直链（mp4/mkv/mov…），DPlayer 原生播放；
+   * - 'hls'：m3u8 清单，交给 hls.js。
+   */
+  kind?: 'auto' | 'direct' | 'hls'
   /** 默认播放速率,默认 1.0;composable onloadedmetadata 第一步设到 video.playbackRate */
   defaultPlaybackRate?: number
   /** 主题色;默认 currentAccentColor() */
@@ -161,8 +168,10 @@ export async function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): Pro
   ])
 
   const rawUrl = opts.proxyUrl(opts.url)
-  let isHls = looksLikeHls(rawUrl)
-  const isDirect = /\.(?:mp4|webm|mkv|ogg|flv)/i.test(rawUrl)
+  // 代理 URL（/dav?... /media?path=...）路径里没有扩展名，只能由调用方按源文件名告知类型；
+  // 本地文件常见的 mov/m4v 也归入直链，避免被盲试成 HLS。
+  let isHls = opts.kind === 'hls' ? true : opts.kind === 'direct' ? false : looksLikeHls(rawUrl)
+  const isDirect = opts.kind === 'direct' || /\.(?:mp4|m4v|webm|mkv|ogg|flv|mov)/i.test(rawUrl)
 
   // P3 媒体资源桥（Tauri 等 forceNetworkBridge 壳）：媒体请求全量改写到
   // zplayerstream 协议（Rust reqwest 代取，Range + 策略 Referer/UA）。检测用原 URL
