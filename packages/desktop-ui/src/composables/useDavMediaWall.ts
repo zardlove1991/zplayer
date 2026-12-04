@@ -1,5 +1,11 @@
 // WebDAV 媒体墙的每卡取图状态机：sidecar → TMDB 海报 → 首帧 → 图标。
 // 所有异步结果都绑定一个 generation，reset（换目录/切 tab）后迟到结果直接丢弃。
+//
+// 缓存：跨目录 LRU（默认 300 条，会话内存）。
+//   串行队列下 26 个文件最坏要几分钟），且抽帧结果没有复用价值。
+//   现在 infos 只放「当前视图」，命中的历史结论走 cache（键 = 账号 id + 路径）。
+//   sidecar 这类「经代理 URL 取图」的条目额外记 sourceHref：代理地址里带会话 token，
+//   复用时按当前账号重新拼 URL，不能直接用旧地址。
 import { reactive } from 'vue'
 import { extractVideoFrame } from '@/utils/dav-frame'
 import { isThumbableVideo, parseMediaName, pickSidecarImage } from '@/utils/dav-media'
@@ -11,6 +17,8 @@ export interface WallMediaInfo {
   state: 'pending' | 'ready' | 'icon'
   imageUrl?: string
   imageKind?: WallImageKind
+  /** 生成 imageUrl 的远端路径（仅 sidecar：走本机代理取图）。命中缓存时按当前账号重建 URL。 */
+  sourceHref?: string
   year?: string
   vote?: number
 }
@@ -20,10 +28,16 @@ export interface MediaWallDeps {
   getApiKey: () => string
   tmdb?: (key: string, title: string, year?: string) => Promise<{ posterUrl?: string; year?: string; voteAverage?: number } | null>
   extractFrame?: (src: string) => Promise<string | null>
+  /** 缓存键（默认用 href）。账号相关时要带账号 id，避免不同账号串图。 */
+  cacheKeyOf?: (href: string) => string
 }
 
 const TMDB_CONCURRENCY = 2
 const FRAME_CONCURRENCY = 1
+/** 跨目录 LRU 上限（设计稿 §3.6：300 条会话内存） */
+const CACHE_LIMIT = 300
+/** 「取不到图」的结论只缓存 5 分钟：代理临时不可用不该让整场会话都是图标 */
+const ICON_TTL_MS = 5 * 60_000
 
 interface MediaMeta {
   video: WebDAVDirEntry
@@ -31,27 +45,71 @@ interface MediaMeta {
   year?: string
 }
 
+interface CacheEntry {
+  info: WallMediaInfo
+  at: number
+}
+
 export function useDavMediaWall(deps: MediaWallDeps): {
   infos: Map<string, WallMediaInfo>
   request: (video: WebDAVDirEntry, siblings: WebDAVDirEntry[]) => void
   markImageFailed: (href: string) => void
   reset: () => void
+  clearCache: () => void
 } {
   const infos = reactive(new Map<string, WallMediaInfo>())
   const meta = new Map<string, MediaMeta>()
   const tmdbQueue: string[] = []
   const frameQueue: string[] = []
+  /** 跨目录缓存（Map 保持插入序 = LRU 序） */
+  const cache = new Map<string, CacheEntry>()
   let tmdbActive = 0
   let frameActive = 0
   let generation = 0
 
+  const cacheKey = (href: string) => (deps.cacheKeyOf ? deps.cacheKeyOf(href) : href)
+
+  /** 读缓存并提升为「最近使用」；图标态过期即视为未命中（允许重试）。 */
+  const cacheGet = (href: string): WallMediaInfo | undefined => {
+    const key = cacheKey(href)
+    const hit = cache.get(key)
+    if (!hit) return undefined
+    // pending 不是可复用的结论（旧版本可能已经写进会话缓存）：当作未命中，重新排队
+    if (hit.info.state === 'pending') {
+      cache.delete(key)
+      return undefined
+    }
+    if (hit.info.state === 'icon' && Date.now() - hit.at > ICON_TTL_MS) {
+      cache.delete(key)
+      return undefined
+    }
+    cache.delete(key)
+    cache.set(key, hit)
+    return hit.info
+  }
+
+  const cacheSet = (href: string, info: WallMediaInfo) => {
+    const key = cacheKey(href)
+    cache.delete(key)
+    cache.set(key, { info, at: Date.now() })
+    while (cache.size > CACHE_LIMIT) {
+      const oldest = cache.keys().next().value
+      if (oldest === undefined) break
+      cache.delete(oldest)
+    }
+  }
+
   const patch = (href: string, value: Partial<WallMediaInfo>) => {
     const current = infos.get(href)
     if (!current) return
-    infos.set(href, { ...current, ...value })
+    const next = { ...current, ...value }
+    infos.set(href, next)
+    // pending 只是「正在取」的瞬时态：写进缓存后，切目录再回来会命中它并提前 return，
+    // 队列里的任务已经被 reset 清掉 → 卡片永远停在骨架。只缓存终态（ready / icon）。
+    if (next.state !== 'pending') cacheSet(href, next)
   }
 
-  const icon = (href: string) => patch(href, { state: 'icon', imageUrl: undefined, imageKind: undefined })
+  const icon = (href: string) => patch(href, { state: 'icon', imageUrl: undefined, imageKind: undefined, sourceHref: undefined })
 
   const enqueueFrameOrIcon = (href: string) => {
     const item = meta.get(href)
@@ -72,6 +130,7 @@ export function useDavMediaWall(deps: MediaWallDeps): {
         state: 'ready',
         imageUrl,
         imageKind: 'poster',
+        sourceHref: undefined,
         year: result.year ?? infos.get(href)?.year,
         vote: result.voteAverage,
       })
@@ -137,7 +196,7 @@ export function useDavMediaWall(deps: MediaWallDeps): {
       pending
         .then((url) => {
           if (jobGeneration !== generation || !infos.has(href)) return
-          if (url) patch(href, { state: 'ready', imageUrl: url, imageKind: 'frame' })
+          if (url) patch(href, { state: 'ready', imageUrl: url, imageKind: 'frame', sourceHref: undefined })
           else icon(href)
         })
         .catch(() => {
@@ -158,14 +217,26 @@ export function useDavMediaWall(deps: MediaWallDeps): {
     const parsed = parseMediaName(video.name)
     meta.set(href, { video, title: parsed.title, year: parsed.year })
 
+    // 命中跨目录缓存：直接复用结论，不再发请求 / 不再抽帧
+    const hit = cacheGet(href)
+    if (hit) {
+      infos.set(href, {
+        ...hit,
+        imageUrl: hit.sourceHref ? deps.proxyUrl(hit.sourceHref) : hit.imageUrl,
+      })
+      return
+    }
+
     const sidecar = pickSidecarImage(video.name, siblings)
     if (sidecar) {
       infos.set(href, {
         state: 'ready',
         imageUrl: deps.proxyUrl(sidecar.href),
         imageKind: 'sidecar',
+        sourceHref: sidecar.href,
         year: parsed.year,
       })
+      cacheSet(href, infos.get(href)!)
       return
     }
 
@@ -188,7 +259,7 @@ export function useDavMediaWall(deps: MediaWallDeps): {
     }
     // sidecar 失败后仍按优先级尝试 TMDB，其次抽帧
     if (info.imageKind === 'sidecar' && deps.getApiKey() && deps.tmdb) {
-      patch(href, { state: 'pending', imageUrl: undefined, imageKind: undefined })
+      patch(href, { state: 'pending', imageUrl: undefined, imageKind: undefined, sourceHref: undefined })
       if (!tmdbQueue.includes(href)) tmdbQueue.push(href)
       pumpTmdb()
       return
@@ -202,7 +273,12 @@ export function useDavMediaWall(deps: MediaWallDeps): {
     meta.clear()
     tmdbQueue.length = 0
     frameQueue.length = 0
+    // 跨目录缓存保留：切目录再回来直接命中，不用重抽帧
   }
 
-  return { infos, request, markImageFailed, reset }
+  const clearCache = () => {
+    cache.clear()
+  }
+
+  return { infos, request, markImageFailed, reset, clearCache }
 }

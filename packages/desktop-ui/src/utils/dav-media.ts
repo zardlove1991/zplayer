@@ -1,5 +1,6 @@
 // WebDAV 媒体墙的文件名解析与 sidecar 选择（纯函数，无 DOM/网络）。
-// 解析目标只有一个：把 release 风格的文件名还原成能交给 TMDB 搜索的「片名 + 年份」。
+// 解析目标：把 release 风格的文件名还原成「片名 + 年份 + 集号」——
+// 片名用于 TMDB 搜索与剧集聚合（NAS 上「剑来01~12」必须归成同一部剧）。
 import type { WebDAVDirEntry } from './webdav'
 
 /**
@@ -13,14 +14,47 @@ export const THUMB_VIDEO_EXTENSIONS: ReadonlySet<string> = new Set(['.mp4', '.m4
 
 const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(['.jpg', '.jpeg', '.png', '.webp'])
 
-/** 常见 release 噪声：分辨率 / 编码 / 来源 / 音轨 / 语言字幕。 */
-const NOISE_RE = /\b(?:2160p|1080p|720p|480p|4k|8k|x264|x265|h264|h265|hevc|av1|web[\s-]?dl|bluray|blu[\s-]?ray|brrip|bdrip|hdtv|dvdrip|remux|hdr|dolby|atmos|aac|ac3|dts|truehd|国语|粤语|英语|中字|简中|繁中|字幕|完整版|未删减|高清|蓝光|抢先版)\b/gi
+/** 常见 release 噪声：分辨率 / 编码 / 来源 / 音轨（ASCII 部分）。 */
+const NOISE_RE = /\b(?:2160p|1080p|720p|480p|4k|8k|x264|x265|h264|h265|hevc|av1|web[\s-]?dl|bluray|blu[\s-]?ray|brrip|bdrip|hdtv|dvdrip|remux|hdr|dolby|atmos|aac|ac3|dts|truehd)\b/gi
+
+/**
+ * 中文噪声整簇匹配：JS 的 \b 基于 \w=[A-Za-z0-9_]，汉字不是 \w，
+ * 两个汉字之间不存在词边界 → `\b国语\b` 永远匹配不到。
+ * 实测「剑来.国语.1080P.mp4」去噪后仍剩「剑来 国语」，TMDB 直接搜废。
+ * 末尾的「版」要跟着标签一起吃掉（高清国语版 → 不能只剩一个孤零零的「版」）。
+ */
+const CJK_NOISE_RE = /(?:中英双语|完整版|未删减|抢先版|蓝光|高清|超清|标清|修复版|重制版|收藏版|原盘|国语|粤语|英语|日语|韩语|中字|简中|繁中|双语|字幕|修复|重制|内嵌|外挂)(?:版)?/g
 
 /** 季集标记：S01E02 / EP03 / 1x02 / 第3集 / 第二季。 */
 const SEASON_EPISODE_RE = /\bS\d{1,2}\s*E\d{1,3}\b|\bEP?\d{1,4}\b|\b\d{1,3}x\d{1,3}\b|第\s*\d+\s*[季集]/i
 
 /** 独立 4 位年份（前后不能紧贴字母数字，避免 2014p/aa2014）。 */
 const YEAR_RE = /(^|[^a-z0-9])(19\d{2}|20\d{2})(?![a-z0-9])/i
+
+/** 第 N 集 / 第 N 季 */
+const CN_EPISODE_RE = /第\s*(\d+)\s*集/
+const CN_SEASON_RE = /第\s*(\d+)\s*季/
+/** S01E02 */
+const SE_RE = /\bS(\d{1,2})\s*E(\d{1,3})\b/i
+/** EP03 / E03 */
+const EP_RE = /\bEP?(\d{1,4})\b/i
+/** 同种分隔符包住的集号：剑来_09_ / Show-05-（前后同一个 - 或 _） */
+const DELIMITED_NUM_RE = /([-_])\s*(\d{1,3})\s*\1/
+/** 结尾裸数字：剑来01（前面必须不是数字，避免 1917 被当成 917） */
+/**
+ * 结尾裸数字：剑来01。
+ * 前面必须不是数字（1917 不能被当成 917），也不能是拉丁字母（x265 / H265 是编码标签不是集号）。
+ */
+const TAIL_NUM_RE = /(^|[^A-Za-z0-9])(\d{1,3})$/
+/** 前置方括号/圆括号组：[H265] / (高清) / 【国语】 */
+const LEADING_BRACKET_RE = /^[[(（【]\s*([^\]）】]*?)\s*[\]）】]\s*/
+
+export interface ParsedMediaName {
+  title: string
+  year?: string
+  season?: number
+  episode?: number
+}
 
 function extensionOf(name: string): string {
   const i = name.lastIndexOf('.')
@@ -38,38 +72,123 @@ export function isThumbableVideo(name: string): boolean {
   return THUMB_VIDEO_EXTENSIONS.has(extensionOf(name))
 }
 
+/** 是否含中日韩字符（用于区分「编码标签」与「片名片段」）。 */
+function hasCjk(text: string): boolean {
+  return /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/.test(text)
+}
+
 /**
- * 文件名 → { title, year? }。
- * 顺序：去扩展名 → 分隔符归一 → 截断季集 → 取第一个年份 → 去噪声 → 清首尾标点。
+ * 前置方括号组：[H265] 剑来 → 剑来（编码标签整体丢掉）；
+ * [剑来] 01 → 剑来 01（中文内容是片名，去掉括号保留内容）。
+ */
+function stripLeadingBracket(text: string): string {
+  const m = text.match(LEADING_BRACKET_RE)
+  if (!m) return text
+  const inner = m[1] || ''
+  const rest = text.slice(m[0].length)
+  return hasCjk(inner) ? inner + rest : rest
+}
+
+/**
+ * 集号定位：返回集号在 stem 中的起始下标（用于把片名切干净）与集号本身。
+ * 认得四种常见写法：第N集 / SxxExx / EPxx / 同分隔符包住的数字（剑来_09_）。
+ */
+function findEpisodeMarker(stem: string): { index: number, season?: number, episode?: number } | null {
+  const cnEp = stem.match(CN_EPISODE_RE)
+  if (cnEp) return { index: cnEp.index!, episode: Number(cnEp[1]) }
+  const cnSeason = stem.match(CN_SEASON_RE)
+  const se = stem.match(SE_RE)
+  if (se) return { index: se.index!, season: Number(se[1]), episode: Number(se[2]) }
+  const ep = stem.match(EP_RE)
+  if (ep) return { index: ep.index!, episode: Number(ep[1]) }
+  const del = stem.match(DELIMITED_NUM_RE)
+  if (del) return { index: del.index!, episode: Number(del[2]) }
+  if (cnSeason) return { index: cnSeason.index!, season: Number(cnSeason[1]) }
+  return null
+}
+
+/**
+ * 独立解析集号（不切标题用）：给剧集聚合与排序用。
+ * 结尾裸数字只在「前面无空格或以中文结尾」时才当集号，避免把 Movie 2 / 1917 误判。
+ */
+export function extractEpisodeInfo(filename: string): { season?: number, episode?: number } {
+  const stem = stripLeadingBracket(stemOf(filename).trim())
+  const marker = findEpisodeMarker(stem)
+  if (marker) {
+    const out: { season?: number, episode?: number } = {}
+    if (marker.season !== undefined) out.season = marker.season
+    if (marker.episode !== undefined) out.episode = marker.episode
+    return out
+  }
+  const tail = stem.match(TAIL_NUM_RE)
+  if (!tail) return {}
+  const num = Number(tail[2])
+  if (!num) return {}
+  const head = stem.slice(0, stem.length - tail[2].length)
+  const trimmed = head.trim()
+  if (trimmed.length < 2) return {}
+  const noSpace = !/\s/.test(head)
+  const cjkTail = hasCjk(trimmed.slice(-1))
+  if (!noSpace && !cjkTail) return {}
+  return { episode: num }
+}
+
+/**
+ * 文件名 → { title, year?, season?, episode? }。
+ * 顺序：去扩展名 → 归一分隔符 → 去前置方括号 → 切季集 → 取年份 → 去噪 → 清首尾标点。
  * 解析结果过短（< 2 字符）时回退文件名主干，宁可拿原名去搜也不返回空串。
  */
-export function parseMediaName(filename: string): { title: string, year?: string } {
+export function parseMediaName(filename: string): ParsedMediaName {
   const stem = stemOf(filename).trim()
-  let text = stem.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim()
+  const noBracket = stripLeadingBracket(stem)
+  let text = noBracket.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim()
 
-  const episodeAt = text.search(SEASON_EPISODE_RE)
-  if (episodeAt > 0) text = text.slice(0, episodeAt).trim()
+  let season: number | undefined
+  let episode: number | undefined
 
+  // 1) 切季集标记（在归一后的文本上找位置，切完片名干净）
+  const marker = findEpisodeMarker(noBracket)
+  if (marker) {
+    season = marker.season
+    episode = marker.episode
+    const cut = noBracket.slice(0, marker.index)
+    text = cut.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim()
+  }
+  else {
+    // 2) 没有显式标记：剥结尾裸数字（剑来01 → 剑来）
+    const tail = noBracket.match(TAIL_NUM_RE)
+    if (tail) {
+      const num = Number(tail[2])
+      const head = noBracket.slice(0, noBracket.length - tail[2].length)
+      const trimmed = head.trim()
+      if (num > 0 && trimmed.length >= 2 && (!/\s/.test(head) || hasCjk(trimmed.slice(-1)))) {
+        episode = num
+        text = head.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim()
+      }
+    }
+  }
+
+  // 3) 年份：取最后一个独立年份（片名本身可能含年份：Blade Runner 2049 / 1917）
   let year: string | undefined
-  // 取最后一个独立年份：片名本身可能含年份（Blade Runner 2049 / 1917 / 2012），
-  // 第一个年份往往属于片名，最后一个才是上映年份。
   const yearMatches = [...text.matchAll(new RegExp(YEAR_RE.source, 'gi'))]
   const yearMatch = yearMatches[yearMatches.length - 1]
   if (yearMatch && yearMatch.index !== undefined) {
     year = yearMatch[2]
-    // yearMatch.index 指向分隔符（或 0）；片名截到分隔符之前
     text = text.slice(0, yearMatch.index).trim()
   }
 
-  let title = text
-    .replace(NOISE_RE, ' ')
+  // 4) 去噪：ASCII 标签 + 中文标签（中文词不能靠 \b）
+  let title = text.replace(NOISE_RE, ' ').replace(CJK_NOISE_RE, ' ')
+  title = title
     .replace(/\s+/g, ' ')
     .replace(/^[\s\-([【.]+|[\s\-)\]】.]+$/g, '')
     .trim()
 
   if (title.length < 2) title = stem
-  const parsed: { title: string, year?: string } = { title }
+  const parsed: ParsedMediaName = { title }
   if (year) parsed.year = year
+  if (season !== undefined) parsed.season = season
+  if (episode !== undefined) parsed.episode = episode
   return parsed
 }
 
@@ -83,7 +202,7 @@ function decoratedBaseOf(name: string): { base: string, decor: string } | null {
   const stem = stemOf(name).toLowerCase()
   const m = stem.match(SIDECAR_DECOR_RE)
   if (!m || !m[1] || m.index === undefined) return null
-  // `Movie (2014) - poster` 去掉后缀后还残留 " -"，一并清掉
+  // `Movie (2014) - poster` 去掉后缀后还残留 " -", 一并清掉
   return { base: stem.slice(0, m.index).replace(/[-_.\s]+$/, ''), decor: m[1] }
 }
 

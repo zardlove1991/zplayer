@@ -476,3 +476,113 @@ export async function loadPersistedGitHubConfig(): Promise<GitHubConfig | null> 
     return null
   }
 }
+
+// ── WebDAV 媒体墙账号持久化（P0-3：凭据不再落 localStorage 明文） ──
+// 账号（含密码）走平台凭据桥：Electron=主进程 userData 文件 + safeStorage 加密；
+// Tauri=appData 文件 + DPAPI 信封（同 sync 配置的既有范式）。
+// 纯浏览器（无凭据桥）降级只存非敏感字段——密码一律不落 localStorage。
+const DAV_MEDIA_FALLBACK_KEY = 'zplayer:dav-media-accounts'
+/** 老版本把含明文密码的账号写在这个键（2026-12-05 迁移源） */
+const LEGACY_DAV_ACCOUNTS_KEY = '__webdav_media_accounts__'
+
+export interface DavMediaAccountRecord {
+  name: string
+  accId: string
+  url: string
+  username: string
+  password: string
+  remotePath: string
+}
+
+/** 持久化去向：secure=已进系统加密存储；fallback=无凭据桥，只存了非敏感字段。 */
+export type DavMediaPersistMode = 'secure' | 'fallback'
+
+/** 只读加密存储里的账号（不读 localStorage 降级档）：迁移时用来判断是否已搬过。 */
+async function loadSecureDavMediaAccounts(): Promise<DavMediaAccountRecord[] | null> {
+  try {
+    const saved = await getDesktopPlatform().credentialStore.get('dav-media')
+    return Array.isArray(saved) && saved.length ? saved as DavMediaAccountRecord[] : null
+  }
+  catch {
+    return null
+  }
+}
+
+export async function persistDavMediaAccounts(list: DavMediaAccountRecord[]): Promise<DavMediaPersistMode> {
+  try {
+    await getDesktopPlatform().credentialStore.set('dav-media', list)
+    return 'secure'
+  }
+  catch { /* 纯浏览器：无凭据桥 */ }
+  try {
+    // 降级路径绝不落密码明文：只留地址/账号/显示名，密码每次重填
+    const slim = list.map(({ name, accId, url, username, remotePath }) => ({ name, accId, url, username, remotePath, password: '' }))
+    localStorage.setItem(DAV_MEDIA_FALLBACK_KEY, JSON.stringify(slim))
+  }
+  catch {
+    // 隐私模式等场景忽略
+  }
+  return 'fallback'
+}
+
+/** 凭据桥是否可用（决定 UI 能不能宣称「加密保存」） */
+export async function probeDavMediaPersistMode(): Promise<DavMediaPersistMode> {
+  try {
+    await getDesktopPlatform().credentialStore.get('dav-media')
+    return 'secure'
+  }
+  catch {
+    return 'fallback'
+  }
+}
+
+export async function loadPersistedDavMediaAccounts(): Promise<DavMediaAccountRecord[] | null> {
+  const secure = await loadSecureDavMediaAccounts()
+  if (secure) return secure
+  try {
+    const raw = localStorage.getItem(DAV_MEDIA_FALLBACK_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) && parsed.length ? parsed as DavMediaAccountRecord[] : null
+  }
+  catch {
+    return null
+  }
+}
+
+/**
+ * 老版本把含明文密码的账号写在 localStorage（__webdav_media_accounts__）。
+ * 一次性搬进加密存储并删掉明文残留；只有确实写进了加密存储才删旧键，
+ * 否则（无凭据桥的纯浏览器）保留原档，避免用户直接丢密码。
+ */
+export async function migrateLegacyDavMediaAccounts(): Promise<boolean> {
+  let raw: string | null = null
+  try { raw = localStorage.getItem(LEGACY_DAV_ACCOUNTS_KEY) } catch { return false }
+  if (!raw) return false
+  let legacy: unknown = null
+  try { legacy = JSON.parse(raw) } catch { legacy = null }
+  try {
+    if (Array.isArray(legacy) && legacy.length) {
+      const existing = await loadSecureDavMediaAccounts()
+      if (!existing || !existing.length) {
+        const records: DavMediaAccountRecord[] = legacy
+          .map(item => ({
+            name: String(item?.name || ''),
+            accId: String(item?.accId || ''),
+            url: String(item?.url || ''),
+            username: String(item?.username || ''),
+            password: String(item?.password || ''),
+            remotePath: String(item?.remotePath || '/'),
+          }))
+          .filter(item => item.url && item.username)
+        if (records.length && (await persistDavMediaAccounts(records)) !== 'secure') return false
+      }
+    }
+  }
+  catch {
+    return false
+  }
+  try { localStorage.removeItem(LEGACY_DAV_ACCOUNTS_KEY) } catch { /* 忽略 */ }
+  return true
+}
+

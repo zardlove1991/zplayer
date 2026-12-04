@@ -2,8 +2,7 @@
 // 本地播放（三 tab）：本地文件 / WebDAV 网盘 / 网盘文件
 // 本地与 WebDAV 走主进程 127.0.0.1 流服务（<video> 带不了 Authorization）；
 // 网盘文件由 DriveTab 注册带 Cookie 的媒体代理。视觉稿：zplayer.pen 本地播放两帧。
-import { computed, onUnmounted, reactive, ref, watch } from 'vue'
-import { NSelect } from 'naive-ui'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import {
   AlertCircleOutline,
   AddOutline,
@@ -25,7 +24,17 @@ import {
 } from '@vicons/ionicons5'
 import type { WebDAVConfig } from '@zplayer/shared/core'
 import { tmdbSearch, useSettingStore } from '@zplayer/shared/video'
-import { listWebDAVDir, WEBDAV_AUDIO_EXTENSIONS, WEBDAV_VIDEO_EXTENSIONS, type WebDAVDirEntry } from '@/utils/webdav'
+import {
+  listWebDAVDir,
+  loadPersistedDavMediaAccounts,
+  migrateLegacyDavMediaAccounts,
+  persistDavMediaAccounts,
+  probeDavMediaPersistMode,
+  WEBDAV_AUDIO_EXTENSIONS,
+  WEBDAV_VIDEO_EXTENSIONS,
+  type DavMediaPersistMode,
+  type WebDAVDirEntry,
+} from '@/utils/webdav'
 import {
   createVideoProbe,
   isProbeCacheFresh,
@@ -37,6 +46,8 @@ import { useDavMediaWall } from '@/composables/useDavMediaWall'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { pickSidecarImage } from '@/utils/dav-media'
 import DavMediaCard from '@/components/dav/DavMediaCard.vue'
+import DavEpisodePicker from '@/components/dav/DavEpisodePicker.vue'
+import { groupDavVideos, sortDavEntries, type DavSeries } from '@/utils/dav-group'
 import LocalPlayerStage from '@/components/local/LocalPlayerStage.vue'
 import type { MusicSong } from '@zplayer/shared/music'
 import { getDesktopPlatform } from '@/platform/current'
@@ -212,21 +223,59 @@ interface DavAccount extends WebDAVConfig {
   /** 最近一次列目录被 401 拒绝：UI 要显示认证失败，不能假装连上了 */
   authFailed?: boolean
 }
-const DAV_ACCOUNTS_KEY = '__webdav_media_accounts__'
 const davAccounts = ref<DavAccount[]>([])
-// 账号持久化（localStorage，本机；凭据形态与 sync 的 webdavConfig persist 同先例）——
-// 无持久化的话每次进页面都要重填（查漏补缺修复）
-try {
-  const saved = localStorage.getItem(DAV_ACCOUNTS_KEY)
-  if (saved) davAccounts.value = JSON.parse(saved)
-} catch { /* 忽略坏档 */ }
+/** 首屏加载完成前不回写，避免空数组覆盖已存账号 */
+let davAccountsReady = false
+/** 凭据持久化去向：secure=系统加密存储；fallback=无凭据桥，只存了非敏感字段 */
+const davPersistMode = ref<DavMediaPersistMode>('secure')
+/** 上次写盘的内容指纹：connected 之类的会话态变更不该触发写盘 */
+let lastPersistedFingerprint = ''
+
+/** 只取需要持久化的凭据字段（port/token 是会话态，不落盘）。 */
+function davCredentialRecords(list: DavAccount[]) {
+  return list.map(({ name, accId, url, username, password, remotePath }) => ({ name, accId, url, username, password, remotePath }))
+}
+
+/**
+ * 加载已保存的 WebDAV 媒体账号。
+ * 凭据不再放 localStorage：走平台凭据桥（Electron=safeStorage 加密文件，
+ * Tauri=appData DPAPI 信封）；老版本的明文 localStorage 档一次性迁进加密存储。
+ */
+async function loadDavAccounts() {
+  davPersistMode.value = await probeDavMediaPersistMode()
+  await migrateLegacyDavMediaAccounts()
+  const saved = await loadPersistedDavMediaAccounts()
+  const loaded = (saved || []).map(rec => ({
+    ...rec,
+    remotePath: rec.remotePath || '/',
+    // port/token 是会话态（服务随应用退出清空），浏览时由主进程重注册补齐
+    port: 0,
+    token: '',
+    connected: false,
+    authFailed: false,
+  }))
+  // 加载期间用户可能已经手动加过账号：合并而不是整体覆盖，别把刚加的账号冲掉
+  const added = davAccounts.value.filter(a => !loaded.some(l => l.accId === a.accId))
+  davAccounts.value = [...loaded, ...added]
+  // 指纹先对齐已加载的列表：避免「首屏回写一次空列表」把主进程里的账号文件删掉
+  lastPersistedFingerprint = JSON.stringify(davCredentialRecords(loaded))
+  davAccountsReady = true
+  // 账号是异步到的：此时若正停在 WebDAV tab，需要补一次「选中首个账号并读根目录」
+  ensureDavActive()
+}
+
 watch(davAccounts, (list) => {
-  try {
-    // port/token 是会话态（服务随应用退出清空），只持久化凭据字段
-    const slim = list.map(({ name, accId, url, username, password, remotePath }) => ({ name, accId, url, username, password, remotePath }))
-    localStorage.setItem(DAV_ACCOUNTS_KEY, JSON.stringify(slim))
-  } catch { /* 忽略 */ }
+  if (!davAccountsReady) return
+  const records = davCredentialRecords(list)
+  const fingerprint = JSON.stringify(records)
+  if (fingerprint === lastPersistedFingerprint) return
+  lastPersistedFingerprint = fingerprint
+  void persistDavMediaAccounts(records).then((mode) => { davPersistMode.value = mode })
 }, { deep: true })
+
+onMounted(() => {
+  void loadDavAccounts()
+})
 const davForm = reactive({ name: '', baseUrl: '', username: '', password: '', remotePath: '/' })
 /** 密码默认遮蔽，眼睛按钮切换明文（只在表单内，不落盘、不进日志） */
 const davShowPassword = ref(false)
@@ -243,8 +292,12 @@ const DAV_PRESETS: DavPreset[] = [
   { id: 'custom', label: '自定义地址', url: '', placeholder: 'https://…' },
 ]
 const davPresetId = ref<string | null>(null)
-const davPresetOptions = DAV_PRESETS.map(p => ({ label: p.label, value: p.id }))
 const davPreset = computed(() => DAV_PRESETS.find(p => p.id === davPresetId.value) ?? null)
+/** 原生 select 的取值桥（页面控件统一成一套自定义风格，不再混 Naive UI 外观） */
+const davPresetSelect = computed({
+  get: () => davPresetId.value ?? '',
+  set: (value: string) => onDavPresetChange(value),
+})
 /** 服务商自带完整地址时锁定输入框，选模板型时仍允许补全主机 */
 const davUrlLocked = computed(() => !!davPreset.value?.url)
 /** 手动处理选择（不用 watch）：编辑回填时不应被自动清空地址 */
@@ -267,9 +320,52 @@ const davExtOf = (name: string): string => {
   const dot = name.lastIndexOf('.')
   return dot > 0 ? name.slice(dot).toLowerCase() : ''
 }
-const davVideoEntries = computed(() => davEntries.value.filter(e => !e.isDir && WEBDAV_VIDEO_EXTENSIONS.has(davExtOf(e.name))))
-const davAudioEntries = computed(() => davEntries.value.filter(e => !e.isDir && WEBDAV_AUDIO_EXTENSIONS.has(davExtOf(e.name))))
-const davDirEntries = computed(() => davEntries.value.filter(e => e.isDir))
+// 目录条目统一排序：文件夹在前，文件按自然序（剑来02 在 剑来10 前面，不是字典序）
+const davSortedEntries = computed(() => sortDavEntries(davEntries.value))
+const davVideoEntries = computed(() => davSortedEntries.value.filter(e => !e.isDir && WEBDAV_VIDEO_EXTENSIONS.has(davExtOf(e.name))))
+const davAudioEntries = computed(() => davSortedEntries.value.filter(e => !e.isDir && WEBDAV_AUDIO_EXTENSIONS.has(davExtOf(e.name))))
+const davDirEntries = computed(() => davSortedEntries.value.filter(e => e.isDir))
+
+/** 同片名的视频聚合成一张剧集卡（NAS 上「剑来01~12」不该平铺 12 张几乎一样的卡）。 */
+const davVideoSeries = computed(() => groupDavVideos(davVideoEntries.value))
+
+/** 目录内筛选（按文件名/片名匹配） */
+const davFilterKeyword = ref('')
+function davMatchFilter(name: string): boolean {
+  const kw = davFilterKeyword.value.trim().toLowerCase()
+  if (!kw) return true
+  return name.toLowerCase().includes(kw)
+}
+const davFilteredDirs = computed(() => davVisibleDirEntries.value.filter(e => davMatchFilter(e.name)))
+const davFilteredAudio = computed(() => davAudioEntries.value.filter(e => davMatchFilter(e.name)))
+const davFilteredVideos = computed(() => davVideoEntries.value.filter(e => davMatchFilter(e.name)))
+const davFilteredSeries = computed(() => davVideoSeries.value.filter(g =>
+  davMatchFilter(g.title) || g.files.some(f => davMatchFilter(f.name)),
+))
+
+/** 面包屑：每一段都能点回去 */
+const davCrumbs = computed(() => {
+  const parts = davPath.value.split('/').filter(Boolean)
+  return parts.map((name, index) => ({
+    name,
+    path: `/${parts.slice(0, index + 1).join('/')}/`,
+  }))
+})
+
+/** 剧集选集面板：点开某部剧时打开 */
+const davSeriesOpen = ref<DavSeries | null>(null)
+/** 正在播放的 WebDAV 文件 href：选集面板里高亮对应集 */
+const davPlayingHref = ref('')
+
+/** 当前播放的集是否属于该剧集组（不一定是最先播放的封面集） */
+function isDavSeriesActive(group: DavSeries): boolean {
+  return group.files.some(file => isDavEntryActive(file))
+}
+
+/** 筛选后是否还有任何可见条目（决定空态文案） */
+const davHasVisibleEntries = computed(() =>
+  davFilteredDirs.value.length + davFilteredSeries.value.length + davFilteredAudio.value.length > 0)
+const davFilterActive = computed(() => !!davFilterKeyword.value.trim())
 
 // ─── 媒体墙视图状态（持久化视图模式 / 空目录开关）───
 const DAV_VIEW_MODE_KEY = 'zplayer:dav:view-mode'
@@ -314,7 +410,18 @@ const davWall = useDavMediaWall({
   },
   getApiKey: () => settingStore.tmdbApiKey || '',
   tmdb: (key, title, year) => tmdbSearch(key, title, year),
+  // 缓存键带账号 id：不同账号的同名文件不能串图
+  cacheKeyOf: href => `${davActive.value?.accId || ''}:${href}`,
 })
+
+/** 账号状态：已连接 / 认证失败 / 凭据未保存（降级路径丢密码，需重填）/ 待连接 */
+function davStatusOf(acc: DavAccount | null): { text: string, dot: string } {
+  if (!acc) return { text: '未选择', dot: 'off' }
+  if (acc.connected) return { text: '已连接', dot: 'on' }
+  if (acc.authFailed) return { text: '认证失败', dot: 'fail' }
+  if (!acc.password) return { text: '需重填密码', dot: 'off' }
+  return { text: '待连接', dot: 'off' }
+}
 
 function isDavEntryActive(entry: WebDAVDirEntry): boolean {
   const acc = davActive.value
@@ -365,6 +472,7 @@ function playDavAudio(entry: WebDAVDirEntry) {
   current.value = null
   currentLocal.value = null
   playError.value = ''
+  davPlayingHref.value = ''
   const list = davAudioEntries.value.map(e => davAudioSong(acc, e))
   const target = list.find(song => song.id === davAudioId(acc, entry)) ?? davAudioSong(acc, entry)
   void musicPlayer.playSong(target, list)
@@ -374,6 +482,7 @@ const davHost = computed(() => {
 })
 
 function resetDavForm() {
+  davRemoveArmed.value = false
   davForm.name = ''
   davForm.baseUrl = ''
   davForm.username = ''
@@ -411,6 +520,7 @@ function editActiveDav() {
 /** 详情头「编辑」：回填当前账号，保存时覆盖 */
 function startEditDav(acc: DavAccount) {
   editingId.value = acc.accId
+  davRemoveArmed.value = false
   davForm.name = acc.name
   davForm.baseUrl = acc.url
   davForm.username = acc.username
@@ -581,6 +691,8 @@ function startDavProbe(
 async function browseDav(path: string, opts: { forceProbe?: boolean } = {}) {
   const acc = davActive.value
   if (!acc) return
+  // 换目录时选集面板属于上一次目录的组，必须收起
+  davSeriesOpen.value = null
   davProbeGen++
   const probeGen = davProbeGen
   davWall.reset()
@@ -601,6 +713,7 @@ async function browseDav(path: string, opts: { forceProbe?: boolean } = {}) {
       if (reg.token) acc.token = reg.token
     }
     davPath.value = path
+    davFilterKeyword.value = ''
     // 条目 href 已归一为「相对账号 URL」；只有根目录需要把账号配置的远程子目录拼回来
     const remotePath = path === '/' ? joinDavRemote(acc.remotePath ?? '/', '/') : path
     const config: WebDAVConfig = { url: acc.url, username: acc.username, password: acc.password, remotePath }
@@ -627,6 +740,49 @@ function selectDav(acc: DavAccount) {
   davActiveId.value = acc.accId
   davEntries.value = []
   davPath.value = '/'
+  davPlayingHref.value = ''
+  void browseDav('/')
+}
+
+/** 点剧集卡：多集开选集面板，单文件直接播。 */
+function openDavSeries(group: DavSeries) {
+  if (!group.isSeries) {
+    playDav(group.cover)
+    return
+  }
+  davSeriesOpen.value = group
+}
+
+function pickDavEpisode(entry: WebDAVDirEntry) {
+  davSeriesOpen.value = null
+  playDav(entry)
+}
+
+/** 删除账号（二次确认）：主进程注销代理账号 + 本地列表移除。 */
+const davRemoveArmed = ref(false)
+async function removeDavAccount() {
+  const acc = davActive.value
+  if (!acc) return
+  const legacy = desktopLegacy()
+  if (legacy) {
+    await legacy.invoke('zplayer:webdav-media:remove', acc.accId).catch(() => {})
+  }
+  davAccounts.value = davAccounts.value.filter(a => a.accId !== acc.accId)
+  davRemoveArmed.value = false
+  closeDavForm()
+  if (davActiveId.value === acc.accId) {
+    davActiveId.value = ''
+    davEntries.value = []
+    davPath.value = '/'
+    ensureDavActive()
+  }
+}
+
+/** 选中第一个账号并读根目录（首次进入 WebDAV tab / 账号异步加载完成后都走这里）。 */
+function ensureDavActive() {
+  if (davActiveId.value || !davAccounts.value.length) return
+  const first = davAccounts.value[0]
+  davActiveId.value = first.accId
   void browseDav('/')
 }
 
@@ -636,12 +792,10 @@ watch(tab, (t) => {
     // 离开 WebDAV：作废进行中的探测与取图，迟到结果不再回填
     davProbeGen++
     davWall.reset()
+    davSeriesOpen.value = null
     return
   }
-  if (davActiveId.value || !davAccounts.value.length) return
-  const first = davAccounts.value[0]
-  davActiveId.value = first.accId
-  void browseDav('/')
+  ensureDavActive()
 }, { immediate: true })
 
 function davUp() {
@@ -672,6 +826,7 @@ function playDav(entry: WebDAVDirEntry) {
   currentLocal.value = null
   // 条目 href 已相对账号 URL（含账号远程子目录），不能再拼 acc.remotePath，否则路径重复
   const full = entry.href.replace(/\/+$/, '')
+  davPlayingHref.value = entry.href
   resumeKey = `dav:${acc.accId}:${full}`
   current.value = {
     label: `${acc.name || acc.url} · ${entry.name}`,
@@ -885,8 +1040,8 @@ onUnmounted(() => {
               <span class="lp-account-top">
                 <span class="lp-account-name">{{ a.name || a.url }}</span>
                 <span class="lp-status" :class="{ 'lp-status-fail': a.authFailed }">
-                  <span class="lp-dot" :class="a.connected ? 'on' : a.authFailed ? 'fail' : 'off'" />
-                  {{ a.connected ? '已连接' : a.authFailed ? '认证失败' : '待连接' }}
+                  <span class="lp-dot" :class="davStatusOf(a).dot" />
+                  {{ davStatusOf(a).text }}
                 </span>
               </span>
               <span class="lp-account-host">{{ a.url.replace(/^https?:\/\//i, '').replace(/\/+$/, '') }}</span>
@@ -903,13 +1058,10 @@ onUnmounted(() => {
           </label>
           <div class="lp-field">
             <span>服务商</span>
-            <NSelect
-              v-model:value="davPresetId"
-              :options="davPresetOptions"
-              placeholder="选择服务商"
-              size="small"
-              @update:value="onDavPresetChange"
-            />
+            <select v-model="davPresetSelect" class="lp-input lp-select">
+              <option value="" disabled>选择服务商</option>
+              <option v-for="p in DAV_PRESETS" :key="p.id" :value="p.id">{{ p.label }}</option>
+            </select>
           </div>
           <label class="lp-field">
             <span>服务器地址</span>
@@ -946,7 +1098,20 @@ onUnmounted(() => {
               </button>
             </span>
           </div>
+          <div v-if="editingId && davRemoveArmed" class="lp-form-confirm">
+            <span>删除后需要重新添加账号，确认删除？</span>
+            <button type="button" class="lp-btn lp-btn--danger lp-btn--sm" @click="removeDavAccount">确认删除</button>
+            <button type="button" class="lp-btn lp-btn--ghost lp-btn--sm" @click="davRemoveArmed = false">取消</button>
+          </div>
           <div class="lp-form-actions">
+            <button
+              v-if="editingId && !davRemoveArmed"
+              type="button"
+              class="lp-btn lp-btn--danger lp-btn--sm"
+              @click="davRemoveArmed = true"
+            >
+              删除账号
+            </button>
             <button type="button" class="lp-btn lp-btn--ghost lp-btn--sm" @click="closeDavForm">取消</button>
             <button type="submit" class="lp-btn lp-btn--primary lp-btn--sm" :disabled="davAdding">
               {{ davAdding ? (editingId ? '保存中…' : '连接中…') : (editingId ? '保存修改' : '连接') }}
@@ -957,9 +1122,13 @@ onUnmounted(() => {
         <div class="lp-hint-card">
           <component :is="LockClosedOutline" class="lp-hint-icon" />
           <div>
-            <span>凭据仅保存在本机浏览器存储</span>
+            <span>{{ davPersistMode === 'secure' ? '凭据经系统加密保存在本机' : '当前环境无法加密保存凭据，密码需每次重填' }}</span>
             <span>支持坚果云 / AList / 群晖 / 极空间 / Nextcloud 等任意 WebDAV</span>
           </div>
+        </div>
+
+        <div class="lp-chips">
+          <span v-for="name in ['坚果云', 'AList', '群晖 NAS', '极空间 NAS', 'Nextcloud']" :key="name" class="lp-chip">{{ name }}</span>
         </div>
       </aside>
 
@@ -970,8 +1139,14 @@ onUnmounted(() => {
             <div class="lp-dav-name-row">
               <strong class="lp-dav-name">{{ davActive.name || davActive.url }}</strong>
               <span class="lp-tag">WebDAV</span>
+              <span class="lp-status" :class="{ 'lp-status-fail': davActive.authFailed }">
+                <span class="lp-dot" :class="davStatusOf(davActive).dot" />
+                {{ davStatusOf(davActive).text }}
+              </span>
             </div>
-            <span class="lp-dav-endpoint" :title="davActive.url">{{ davActive.url }}</span>
+            <span class="lp-dav-endpoint" :title="davActive.url">
+              {{ davHost || '—' }} · 账号 {{ davActive.username || '—' }} · 远程目录 {{ davActive.remotePath || '/' }}
+            </span>
           </div>
           <div class="lp-dav-head-actions">
             <button class="lp-btn lp-btn--ghost lp-btn--sm" @click="editActiveDav">编辑</button>
@@ -1008,8 +1183,25 @@ onUnmounted(() => {
             <button class="lp-icon-btn" :disabled="davPath === '/'" title="上一级" @click="davUp">
               <component :is="ChevronBackOutline" class="lp-icon" />
             </button>
-            <span class="lp-path">{{ davPath }}</span>
-            <span class="lp-count">{{ davVisibleDirEntries.length + davVideoEntries.length + davAudioEntries.length }} 项</span>
+            <nav class="lp-crumbs" aria-label="目录路径">
+              <button class="lp-crumb" :class="{ current: !davCrumbs.length }" @click="browseDav('/')">根目录</button>
+              <template v-for="c in davCrumbs" :key="c.path">
+                <span class="lp-crumb-sep">/</span>
+                <button
+                  class="lp-crumb"
+                  :class="{ current: c.path === davPath }"
+                  :title="c.path"
+                  @click="browseDav(c.path)"
+                >
+                  {{ c.name }}
+                </button>
+              </template>
+            </nav>
+            <span class="lp-count">
+              {{ davFilterActive
+                ? davFilteredDirs.length + davFilteredSeries.length + davFilteredAudio.length
+                : davVisibleDirEntries.length + davVideoEntries.length + davAudioEntries.length }} 项
+            </span>
             <button
               class="lp-icon-btn"
               :title="davViewMode === 'wall' ? '列表视图' : '海报墙视图'"
@@ -1024,27 +1216,35 @@ onUnmounted(() => {
             <span v-if="davLoading" class="lp-loading">读取中…</span>
           </div>
 
+          <label class="lp-filter lp-filter--browser">
+            <component :is="SearchOutline" class="lp-filter-icon" />
+            <input v-model="davFilterKeyword" placeholder="筛选当前目录（片名 / 文件名）…">
+          </label>
+
           <div v-if="davViewMode === 'wall'" class="dav-grid">
             <DavMediaCard
-              v-for="e in davVisibleDirEntries"
+              v-for="e in davFilteredDirs"
               :key="`d-${e.href}`"
               :entry="e"
               kind="dir"
               @open="browseDav(e.href)"
             />
             <DavMediaCard
-              v-for="e in davVideoEntries"
-              :key="`v-${e.href}`"
-              :entry="e"
+              v-for="g in davFilteredSeries"
+              :key="`s-${g.key}`"
+              :entry="g.cover"
               kind="video"
-              :info="davWall.infos.get(e.href)"
-              :active="isDavEntryActive(e)"
-              @request="davWall.request(e, davEntries)"
-              @image-error="davWall.markImageFailed(e.href)"
-              @open="playDav(e)"
+              :display-title="g.title"
+              :episode-count="g.files.length"
+              :total-size="g.totalSize"
+              :info="davWall.infos.get(g.cover.href)"
+              :active="isDavSeriesActive(g)"
+              @request="davWall.request(g.cover, davEntries)"
+              @image-error="davWall.markImageFailed(g.cover.href)"
+              @open="openDavSeries(g)"
             />
             <DavMediaCard
-              v-for="e in davAudioEntries"
+              v-for="e in davFilteredAudio"
               :key="`a-${e.href}`"
               :entry="e"
               kind="audio"
@@ -1054,7 +1254,7 @@ onUnmounted(() => {
           </div>
 
           <div v-else class="lp-list lp-list--browser">
-            <button v-for="e in davVisibleDirEntries" :key="e.href" class="lp-row" @click="browseDav(e.href)">
+            <button v-for="e in davFilteredDirs" :key="e.href" class="lp-row" @click="browseDav(e.href)">
               <span class="lp-thumb lp-thumb--folder">
                 <component :is="FolderOutline" class="lp-thumb-icon" />
               </span>
@@ -1064,22 +1264,26 @@ onUnmounted(() => {
               </span>
             </button>
             <button
-              v-for="e in davVideoEntries"
-              :key="e.href"
+              v-for="g in davFilteredSeries"
+              :key="g.key"
               class="lp-row"
-              :class="{ active: isDavEntryActive(e) }"
-              @click="playDav(e)"
+              :class="{ active: isDavSeriesActive(g) }"
+              @click="openDavSeries(g)"
             >
               <span class="lp-thumb">
                 <component :is="VideocamOutline" class="lp-thumb-icon" />
               </span>
               <span class="lp-row-info">
-                <span class="lp-row-name" :title="e.name">{{ e.name }}</span>
-                <span class="lp-row-meta">{{ fmtSize(e.size ?? 0) }} · {{ fileExt(e.name) }}</span>
+                <span class="lp-row-name" :title="g.isSeries ? `${g.title}（${g.episodeCount} 集）` : g.cover.name">
+                  {{ g.isSeries ? g.title : g.cover.name }}
+                </span>
+                <span class="lp-row-meta">
+                  {{ g.isSeries ? `${g.episodeCount} 集 · ${fmtSize(g.totalSize)}` : `${fmtSize(g.cover.size ?? 0)} · ${fileExt(g.cover.name)}` }}
+                </span>
               </span>
             </button>
             <button
-              v-for="e in davAudioEntries"
+              v-for="e in davFilteredAudio"
               :key="`a-${e.href}`"
               class="lp-row"
               :class="{ active: isDavEntryActive(e) }"
@@ -1095,7 +1299,9 @@ onUnmounted(() => {
             </button>
           </div>
 
-          <div v-if="!davLoading && !davVisibleDirEntries.length && !davVideoEntries.length && !davAudioEntries.length" class="lp-empty-list">空目录</div>
+          <div v-if="!davLoading && !davHasVisibleEntries" class="lp-empty-list">
+            {{ davFilterActive ? '没有匹配的文件' : '空目录' }}
+          </div>
         </div>
         <div v-else class="lp-stage-empty lp-stage-empty--inline">
           <component :is="CloudOutline" class="lp-empty-icon" />
@@ -1105,28 +1311,6 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <aside class="lp-panel lp-dav-info">
-        <div class="lp-panel-head">
-          <div class="lp-panel-title">账户信息</div>
-        </div>
-        <dl class="lp-info">
-          <div class="lp-info-row"><dt>协议</dt><dd>WebDAV</dd></div>
-          <div class="lp-info-row"><dt>主机</dt><dd>{{ davHost || '—' }}</dd></div>
-          <div class="lp-info-row"><dt>账号</dt><dd>{{ davActive?.username || '—' }}</dd></div>
-          <div class="lp-info-row"><dt>远程目录</dt><dd>{{ davActive?.remotePath || '/' }}</dd></div>
-          <div class="lp-info-row">
-            <dt>状态</dt>
-            <dd :class="davActive?.connected ? 'lp-status-ok' : davActive?.authFailed ? 'lp-status-fail' : ''">
-              {{ davActive ? (davActive.connected ? '已连接' : davActive.authFailed ? '认证失败' : '待连接') : '未选择' }}
-            </dd>
-          </div>
-        </dl>
-        <div class="lp-info-divider" />
-        <span class="lp-info-label">支持的网盘服务</span>
-        <div class="lp-chips">
-          <span v-for="name in ['坚果云', 'AList', '群晖 NAS', '极空间 NAS', 'Nextcloud', '任意 WebDAV']" :key="name" class="lp-chip">{{ name }}</span>
-        </div>
-      </aside>
     </div>
 
     <!-- ═══ 网盘文件：DriveTab（自带账号 / 浏览 / 播放） ═══ -->
@@ -1154,6 +1338,15 @@ onUnmounted(() => {
       </section>
       <DriveTab @play="onDrivePlay" />
     </div>
+
+    <!-- 剧集选集面板（媒体墙里点开一部剧） -->
+    <DavEpisodePicker
+      v-if="davSeriesOpen"
+      :series="davSeriesOpen"
+      :active-href="davPlayingHref"
+      @close="davSeriesOpen = null"
+      @pick="pickDavEpisode"
+    />
   </div>
 </template>
 
@@ -1210,14 +1403,15 @@ onUnmounted(() => {
 }
 .lp-actions { display: flex; gap: 8px; }
 
+/* 按钮尺寸 / 圆角与同页签 DriveTab 的 .dt-btn 对齐（32 / 28，radius 9） */
 .lp-btn {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 34px;
-  padding: 0 16px;
+  height: 32px;
+  padding: 0 14px;
   border: none;
-  border-radius: 10px;
+  border-radius: 9px;
   font-family: inherit;
   font-size: 12px;
   font-weight: 600;
@@ -1229,7 +1423,9 @@ onUnmounted(() => {
 .lp-btn--primary:hover:not(:disabled) { filter: brightness(1.08); }
 .lp-btn--ghost { border: 1px solid var(--border); background: var(--bg-surface); color: var(--text-primary); font-weight: 500; }
 .lp-btn--ghost:hover:not(:disabled) { border-color: var(--border-hover); background: var(--bg-elevated); }
-.lp-btn--sm { height: 30px; padding: 0 12px; font-size: 11.5px; }
+.lp-btn--danger { background: color-mix(in oklab, var(--danger) 10%, transparent); color: var(--danger); }
+.lp-btn--danger:hover:not(:disabled) { background: color-mix(in oklab, var(--danger) 16%, transparent); }
+.lp-btn--sm { height: 28px; padding: 0 11px; font-size: 11px; }
 .lp-btn-icon { width: 14px; height: 14px; }
 
 /* ─── 通用面板 ─── */
@@ -1434,7 +1630,7 @@ onUnmounted(() => {
 }
 .lp-thumb.active { background: color-mix(in oklab, var(--accent) 22%, transparent); color: var(--accent-text); }
 .lp-thumb--folder { width: 38px; }
-.lp-thumb--audio { color: var(--el-color-primary, #63a8ff); }
+.lp-thumb--audio { color: var(--accent-text); }
 .lp-thumb-icon { width: 16px; height: 16px; }
 .lp-row-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .lp-row-name {
@@ -1468,10 +1664,10 @@ onUnmounted(() => {
 .lp-drop-text strong { font-size: 11.5px; color: var(--text-primary); }
 .lp-drop-text span { font-size: 10.5px; color: var(--text-muted); }
 
-/* ─── WebDAV：三栏 ─── */
+/* ─── WebDAV：账号栏 + 浏览/播放主区（原右侧「账户信息」已并入主区头部）─── */
 .lp-dav {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 272px;
+  grid-template-columns: 300px minmax(0, 1fr);
   gap: 14px;
   flex: 1;
   min-height: 0;
@@ -1519,7 +1715,34 @@ onUnmounted(() => {
 .lp-dot.off { background: var(--text-muted); }
 .lp-dot.fail { background: var(--danger); }
 .lp-status-fail { color: var(--danger); }
-.lp-status-ok { color: var(--success) !important; }
+
+/* 服务商下拉：原生 select（和 DriveTab 输入框同一套 32px / 8px 视觉）。
+   用 .lp-input.lp-select 提权：.lp-input 的 background / padding 简写定义在后面，
+   单类选择器会被它覆盖掉自定义箭头与右内边距。 */
+.lp-input.lp-select {
+  appearance: none;
+  padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b93a7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  cursor: pointer;
+}
+.lp-input.lp-select option { background: var(--bg-surface); color: var(--text-primary); }
+
+/* 删除账号二次确认条（危险操作给整行强调，不和保存按钮混在一起） */
+.lp-form-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in oklab, var(--danger) 28%, transparent);
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--danger) 8%, transparent);
+  font-size: 11px;
+  color: var(--danger);
+}
+.lp-form-confirm span { flex: 1; min-width: 150px; }
 
 .lp-form {
   display: flex;
@@ -1529,7 +1752,8 @@ onUnmounted(() => {
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--bg-base);
+  /* 与 DriveTab 一致：面板用 surface，输入框用 base 形成层次 */
+  background: var(--bg-surface);
   flex-shrink: 0;
 }
 .lp-form-title { margin-bottom: 2px; font-size: 11.5px; font-weight: 600; color: var(--text-secondary); }
@@ -1540,7 +1764,7 @@ onUnmounted(() => {
   padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg-surface);
+  background: var(--bg-base);
   color: var(--text-primary);
   font-family: inherit;
   font-size: 12px;
@@ -1548,7 +1772,7 @@ onUnmounted(() => {
 }
 .lp-input:focus { border-color: var(--accent); }
 .lp-input::placeholder { color: var(--text-muted); }
-.lp-input[readonly] { color: var(--text-secondary); background: var(--bg-base); cursor: default; }
+.lp-input[readonly] { color: var(--text-secondary); background: var(--bg-elevated); cursor: default; }
 .lp-password { position: relative; display: flex; }
 .lp-password .lp-input { flex: 1; padding-right: 32px; }
 .lp-eye {
@@ -1616,7 +1840,36 @@ onUnmounted(() => {
   padding: 10px 14px;
   flex-shrink: 0;
 }
-.lp-path { font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 面包屑：每段可点回上级；当前段不可再点 */
+.lp-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.lp-crumbs::-webkit-scrollbar { display: none; }
+.lp-crumb {
+  max-width: 180px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.lp-crumb:hover { background: var(--bg-hover); color: var(--text-primary); }
+.lp-crumb.current { color: var(--text-primary); font-weight: 600; cursor: default; }
+.lp-crumb.current:hover { background: transparent; }
+.lp-crumb-sep { color: var(--text-muted); font-size: 11px; flex-shrink: 0; }
 .lp-loading { margin-left: auto; font-size: 11px; color: var(--text-muted); }
 .lp-check {
   display: flex;
@@ -1641,20 +1894,6 @@ onUnmounted(() => {
   align-content: start;
 }
 
-.lp-dav-info { padding-bottom: 14px; }
-.lp-info { display: flex; flex-direction: column; margin: 0; padding: 0 14px; }
-.lp-info-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 6px 0;
-  font-size: 11.5px;
-}
-.lp-info-row dt { color: var(--text-muted); margin: 0; }
-.lp-info-row dd { margin: 0; color: var(--text-secondary); text-align: right; overflow-wrap: anywhere; }
-.lp-info-divider { height: 1px; margin: 10px 14px; background: var(--border); }
-.lp-info-label { display: block; padding: 0 14px 8px; font-size: 11px; color: var(--text-muted); }
 .lp-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px; }
 .lp-chip {
   padding: 4px 9px;
@@ -1668,10 +1907,9 @@ onUnmounted(() => {
 .lp-drive { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; overflow-y: auto; }
 .lp-stage--drive { flex-shrink: 0; overflow: visible; }
 
-/* ─── 窄窗降级：先收右侧信息栏，再叠账号栏 ─── */
+/* ─── 窄窗降级：先收账号栏宽度，再整列叠放 ─── */
 @media (max-width: 1240px) {
-  .lp-dav { grid-template-columns: 280px minmax(0, 1fr); }
-  .lp-dav-info { display: none; }
+  .lp-dav { grid-template-columns: 260px minmax(0, 1fr); }
 }
 @media (max-width: 960px) {
   .lp-dav { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }

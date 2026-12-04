@@ -134,7 +134,7 @@ pub fn novel_local_delete(app: tauri::AppHandle, book_id: String) -> Result<(), 
 // ── 凭据配置存储（appData/config-store/<key>.json；键白名单 webdav/github） ──
 
 fn config_store_path(app: &tauri::AppHandle, key: &str) -> Result<PathBuf, String> {
-    if !matches!(key, "webdav" | "github") {
+    if !matches!(key, "webdav" | "github" | "dav-media") {
         return Err("非法配置键".into());
     }
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
@@ -182,16 +182,14 @@ pub fn config_store_get(app: tauri::AppHandle, key: String) -> Result<Option<Val
 pub fn config_store_set(app: tauri::AppHandle, key: String, value: Value) -> Result<(), String> {
     let path = config_store_path(&app, &key)?;
     // 空配置 = 删除语义，逐键对齐 Electron set handler 谓词（webdav: !config.url 即删
-    // main.js L508-521；github: !config.token 即删 L541-544）——清空表单保存不留含
-    // 密码/token 的加密残档（审核 P2：隐私残留面）
-    let required: Option<&str> = match key.as_str() {
-        "webdav" => Some("url"),
-        "github" => Some("token"),
-        _ => None,
-    };
-    let should_delete = match required {
-        Some(field) => value.get(field).and_then(|v| v.as_str()).map(|s| s.is_empty()).unwrap_or(true),
-        None => !value.is_object(),
+    // main.js L508-521；github: !config.token 即删 L541-544；dav-media: 空数组即删）
+    // ——清空表单保存不留含密码/token 的加密残档（审核 P2：隐私残留面）
+    let should_delete = match key.as_str() {
+        "webdav" => value.get("url").and_then(|v| v.as_str()).map(|s| s.is_empty()).unwrap_or(true),
+        "github" => value.get("token").and_then(|v| v.as_str()).map(|s| s.is_empty()).unwrap_or(true),
+        // 媒体账号是一个数组：空数组 = 删除该文件
+        "dav-media" => value.as_array().map(|items| items.is_empty()).unwrap_or(true),
+        _ => !value.is_object(),
     };
     if should_delete {
         if path.exists() {

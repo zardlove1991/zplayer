@@ -9,6 +9,12 @@ const props = withDefaults(defineProps<{
   kind: 'dir' | 'video' | 'audio'
   info?: WallMediaInfo
   active?: boolean
+  /** 剧集卡：覆盖标题（用聚合出的片名，而不是某个单集文件名） */
+  displayTitle?: string
+  /** 剧集卡：集数（>1 时右上角出角标，信息栏显示「N 集」） */
+  episodeCount?: number
+  /** 剧集卡：整组文件总大小 */
+  totalSize?: number
 }>(), { active: false })
 
 const emit = defineEmits<{
@@ -34,22 +40,42 @@ const extension = computed(() => {
 })
 
 const sizeText = computed(() => {
-  const bytes = props.entry.size
+  const bytes = props.kind === 'video' && props.episodeCount && props.episodeCount > 1
+    ? props.totalSize
+    : props.entry.size
   if (!bytes || bytes <= 0) return ''
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`
   if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(0)} MB`
   return `${Math.max(1, Math.round(bytes / 1024))} KB`
 })
 
+const isSeries = computed(() => (props.episodeCount || 0) > 1)
+
 const metaText = computed(() => {
   if (props.kind === 'dir') return '文件夹'
   const parts: string[] = []
+  if (isSeries.value) parts.push(`${props.episodeCount} 集`)
   if (props.info?.year) parts.push(props.info.year)
   if (typeof props.info?.vote === 'number') parts.push(props.info.vote.toFixed(1))
   if (sizeText.value) parts.push(sizeText.value)
   if (extension.value) parts.push(extension.value)
   return parts.join(' · ')
 })
+
+/** 卡片主标题：剧集卡用聚合片名，单文件用原文件名（避免刮错标题误导）。 */
+const titleText = computed(() => props.displayTitle || props.entry.name)
+/** tooltip：剧集卡给出集数，方便悬停确认 */
+const titleAttr = computed(() => (isSeries.value ? `${titleText.value}（${props.episodeCount} 集）` : props.entry.name))
+
+/** 有图可渲染（只视频卡会走到）。 */
+const hasImage = computed(() => props.kind === 'video' && !!props.info?.imageUrl)
+/** 仍在取图管线里（未入队 / pending）：显示骨架，而不是「无封面」图标。 */
+const showSkeleton = computed(() => props.kind === 'video' && !hasImage.value && props.info?.state !== 'icon')
+/** sidecar 是用户自己的图（比例未知）：模糊背景 + 完整前景，绝不裁切内容。 */
+const isSidecar = computed(() => props.info?.imageKind === 'sidecar')
+const imageUrl = computed(() => props.info?.imageUrl || '')
+/** 模糊底图加载失败：去掉底图，只留前景（避免出现破图标） */
+const backdropFailed = ref(false)
 
 onMounted(() => {
   if (props.kind !== 'video' || props.info?.imageUrl) return
@@ -79,19 +105,30 @@ onUnmounted(() => {
     ref="root"
     type="button"
     class="dav-card"
-    :class="{ 'dav-card--dir': kind === 'dir', 'dav-card--audio': kind === 'audio', 'dav-card--active': active }"
-    :title="entry.name"
+    :class="{ 'dav-card--dir': kind === 'dir', 'dav-card--audio': kind === 'audio', 'dav-card--active': active, 'dav-card--series': isSeries }"
+    :title="titleAttr"
     @click="emit('open')"
   >
     <span class="dav-card-media">
-      <img
-        v-if="info?.imageUrl"
-        class="dav-card-img"
-        :src="info.imageUrl"
-        :alt="entry.name"
-        loading="lazy"
-        @error="emit('image-error')"
-      >
+      <template v-if="hasImage">
+        <img
+          v-if="isSidecar && !backdropFailed"
+          class="dav-card-img dav-card-img--backdrop"
+          :src="imageUrl"
+          alt=""
+          aria-hidden="true"
+          @error="backdropFailed = true"
+        >
+        <img
+          class="dav-card-img"
+          :class="{ 'dav-card-img--contain': isSidecar }"
+          :src="imageUrl"
+          :alt="titleText"
+          loading="lazy"
+          @error="emit('image-error')"
+        >
+      </template>
+      <span v-else-if="showSkeleton" class="dav-card-skeleton" aria-hidden="true" />
       <span v-else class="dav-card-icon" :class="`dav-card-icon--${kind}`">
         <svg v-if="kind === 'dir'" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2h8A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5v-11Z" />
@@ -108,8 +145,10 @@ onUnmounted(() => {
       </span>
     </span>
 
+    <span v-if="isSeries" class="dav-card-badge">{{ episodeCount }} 集</span>
+
     <span class="dav-card-overlay">
-      <span class="dav-card-title">{{ entry.name }}</span>
+      <span class="dav-card-title">{{ titleText }}</span>
       <span v-if="metaText" class="dav-card-meta">{{ metaText }}</span>
     </span>
   </button>
@@ -126,26 +165,27 @@ onUnmounted(() => {
   text-align: left;
   color: #f3f4f6;
   cursor: pointer;
-  background: #1b1d23;
-  border: 1px solid rgb(255 255 255 / 8%);
-  border-radius: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
   transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
 }
 
 .dav-card:hover {
-  border-color: rgb(255 255 255 / 18%);
-  box-shadow: 0 10px 26px rgb(0 0 0 / 38%);
+  border-color: var(--border-hover);
+  box-shadow: var(--shadow-lg);
   transform: translateY(-2px);
 }
 
 .dav-card--active {
-  border-color: var(--el-color-primary, #63a8ff);
-  box-shadow: 0 0 0 1px var(--el-color-primary, #63a8ff);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 .dav-card-media,
 .dav-card-img,
-.dav-card-icon {
+.dav-card-icon,
+.dav-card-skeleton {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -154,15 +194,44 @@ onUnmounted(() => {
 
 .dav-card-img {
   object-fit: cover;
-  background: #12141a;
+  background: var(--bg-base);
+}
+
+/* sidecar（用户自己的图，比例未知）：前景完整 contain，背景放大模糊填充 —— 不裁切任何内容 */
+.dav-card-img--contain {
+  object-fit: contain;
+  background: transparent;
+}
+
+.dav-card-img--backdrop {
+  object-fit: cover;
+  filter: blur(20px) brightness(0.55) saturate(1.15);
+  transform: scale(1.12);
+  background: var(--bg-base);
+}
+
+/* 取图中的骨架：与「无封面图标」区分开，让用户知道还在加载 */
+.dav-card-skeleton {
+  background: linear-gradient(100deg, var(--bg-elevated) 28%, var(--bg-hover) 48%, var(--bg-elevated) 68%);
+  background-size: 240% 100%;
+  animation: dav-shimmer 1.5s ease-in-out infinite;
+}
+
+@keyframes dav-shimmer {
+  0% { background-position: 130% 0; }
+  100% { background-position: -30% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dav-card-skeleton { animation: none; }
 }
 
 .dav-card-icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: rgb(255 255 255 / 34%);
-  background: linear-gradient(160deg, #22252d, #15171c);
+  color: var(--text-muted);
+  background: linear-gradient(160deg, var(--bg-elevated), var(--bg-base));
 }
 
 .dav-card-icon svg {
@@ -175,13 +244,28 @@ onUnmounted(() => {
 }
 
 .dav-card-icon--dir {
-  background: linear-gradient(160deg, #2a2b24, #171812);
-  color: rgb(255 214 120 / 42%);
+  background: linear-gradient(160deg, color-mix(in oklab, var(--warning) 14%, var(--bg-elevated)), var(--bg-base));
+  color: color-mix(in oklab, var(--warning) 48%, transparent);
 }
 
 .dav-card-icon--audio {
-  background: linear-gradient(160deg, #262230, #15131a);
-  color: rgb(178 156 255 / 52%);
+  background: linear-gradient(160deg, color-mix(in oklab, var(--accent) 14%, var(--bg-elevated)), var(--bg-base));
+  color: color-mix(in oklab, var(--accent) 52%, transparent);
+}
+
+/* 剧集角标：压在封面上（深色药丸，任何主题都读得清） */
+.dav-card-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 62%);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
 }
 
 .dav-card-overlay {

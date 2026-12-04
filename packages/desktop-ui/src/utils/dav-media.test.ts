@@ -11,9 +11,9 @@ describe('parseMediaName', () => {
     expect(parseMediaName('Interstellar.2014.2160p.BluRay.x265.mkv'))
       .toEqual({ title: 'Interstellar', year: '2014' })
   })
-  it('剧集：SxxExx 与质量标签不算片名', () => {
+  it('剧集：SxxExx 与质量标签不算片名（并解出季/集号）', () => {
     expect(parseMediaName('怪奇物语.S01E03.1080p.WEB-DL.mp4'))
-      .toEqual({ title: '怪奇物语' })
+      .toEqual({ title: '怪奇物语', season: 1, episode: 3 })
   })
   it('中文名 + 年份 + 国语中字', () => {
     expect(parseMediaName('让子弹飞 2010 国语中字.mp4'))
@@ -29,6 +29,29 @@ describe('parseMediaName', () => {
       .toEqual({ title: '1917', year: '2019' })
   })
 })
+
+describe('parseMediaName 剧集解析', () => {
+  it('前置编码标签整段丢掉：[] 里是纯 ASCII 时', () => {
+    expect(parseMediaName('[H265]剑来_09_1080P.mp4'))
+      .toEqual({ title: '剑来', episode: 9 })
+  })
+  it('方括号里是中文时保留内容（那是片名不是标签）', () => {
+    expect(parseMediaName('[剑来] 01.mp4').title).toBe('剑来')
+  })
+  it('结尾裸数字当集号（剑来01 → 剑来）', () => {
+    expect(parseMediaName('剑来01.mp4')).toEqual({ title: '剑来', episode: 1 })
+    expect(parseMediaName('剑来第08集.mp4')).toEqual({ title: '剑来', episode: 8 })
+  })
+  it('中文噪声标签能被清掉（\b 对汉字无效，必须单独处理）', () => {
+    expect(parseMediaName('剑来.国语.1080P.mp4').title).toBe('剑来')
+    expect(parseMediaName('剑来-1080P高清国语版.mp4').title).toBe('剑来')
+  })
+  it('电影名里的数字不当集号', () => {
+    expect(parseMediaName('Movie 2.mp4').title).toBe('Movie 2')
+    expect(parseMediaName('1917.mp4').title).toBe('1917')
+  })
+})
+
 
 describe('sidecar', () => {
   it('同名图片优先（大小写不敏感）', () => {

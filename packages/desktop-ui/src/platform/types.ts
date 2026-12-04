@@ -163,10 +163,13 @@ export interface DesktopShortcutBridge {
 }
 
 /** 凭据/敏感配置持久化（P2 契约演进，spec §3.2 DesktopCredentialStore 的最小面）。
- *  Electron 实现映射主进程 userData 文件（zplayer:webdav-config:* / zplayer:github-config:*，
- *  通道与 payload 与 legacy 形态逐字节一致）；Tauri 实现为 appData 下的 JSON 文件。
- *  桥不可用（纯浏览器）时由调用方降级 localStorage。 */
-export type DesktopCredentialKey = 'webdav' | 'github'
+ *  Electron 实现映射主进程 userData 文件（zplayer:webdav-config:* / zplayer:github-config:* /
+ *  zplayer:dav-media-accounts:*，通道与 payload 与 legacy 形态逐字节一致；
+ *  Tauri 实现为 appData 下的文件（Windows 走 DPAPI 信封加密）。
+ *  桥不可用（纯浏览器）时由调用方降级 localStorage（降级路径不得落密码明文）。
+ *  新增键必须在两端（Electron 通道表 + Tauri Rust 键白名单）同时接线，
+ *  否则该键会静默写不进/读不出。 */
+export type DesktopCredentialKey = 'webdav' | 'github' | 'dav-media'
 
 export interface DesktopCredentialBridge {
   get(key: DesktopCredentialKey): Promise<any>

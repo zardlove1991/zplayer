@@ -74,3 +74,113 @@ describe('useDavMediaWall', () => {
     expect(wall.infos.size).toBe(0)
   })
 })
+
+// 跨目录 LRU 缓存（设计稿 §3.6）：抽帧要下载并解码视频片段，是整条管线最贵的一步；
+// 切目录再回来必须复用结论，不能整目录重抽。
+describe('useDavMediaWall 跨目录缓存', () => {
+  const movie = { href: '/movie.mp4', name: 'movie.mp4', isDir: false } as any
+  const cover = { href: '/movie.jpg', name: 'movie.jpg', isDir: false } as any
+
+  it('命中缓存后不再抽帧：切目录回来直接复用结论', async () => {
+    const extractFrame = vi.fn(async () => 'data:image/jpeg;base64,frame')
+    const wall = useDavMediaWall({
+      proxyUrl: p => `proxy:${p}`,
+      getApiKey: () => '',
+      extractFrame,
+    })
+    wall.request(movie, [movie])
+    await flush()
+    expect(wall.infos.get('/movie.mp4')?.state).toBe('ready')
+    expect(extractFrame).toHaveBeenCalledTimes(1)
+
+    // 换目录：当前视图清空，缓存保留
+    wall.reset()
+    expect(wall.infos.size).toBe(0)
+
+    // 回到该目录：命中缓存，不再抽帧
+    wall.request(movie, [movie])
+    expect(wall.infos.get('/movie.mp4')?.state).toBe('ready')
+    expect(extractFrame).toHaveBeenCalledTimes(1)
+  })
+
+  it('sidecar 命中缓存时按当前账号重建代理 URL（代理地址含会话 token，不能复用旧地址）', () => {
+    let base = 'http://127.0.0.1:1111'
+    const wall = useDavMediaWall({
+      proxyUrl: p => `${base}/dav?path=${p}`,
+      getApiKey: () => '',
+    })
+    wall.request(movie, [movie, cover])
+    expect(wall.infos.get('/movie.mp4')?.imageKind).toBe('sidecar')
+    expect(wall.infos.get('/movie.mp4')?.imageUrl).toContain('1111')
+
+    wall.reset()
+    base = 'http://127.0.0.1:2222'
+    wall.request(movie, [movie, cover])
+    expect(wall.infos.get('/movie.mp4')?.imageUrl).toContain('2222')
+  })
+
+  it('缓存键带账号前缀：换账号不串图，各自的结论各自命中', async () => {
+    let acc = 'acc1'
+    const extractFrame = vi.fn(async () => 'data:image/jpeg;base64,frame')
+    const wall = useDavMediaWall({
+      proxyUrl: p => `proxy:${p}`,
+      getApiKey: () => '',
+      extractFrame,
+      cacheKeyOf: href => `${acc}:${href}`,
+    })
+    wall.request(movie, [movie])
+    await flush()
+    expect(extractFrame).toHaveBeenCalledTimes(1)
+
+    wall.reset()
+    acc = 'acc2'
+    wall.request(movie, [movie])
+    await flush()
+    expect(extractFrame).toHaveBeenCalledTimes(2)
+
+    wall.reset()
+    acc = 'acc1'
+    wall.request(movie, [movie])
+    await flush()
+    expect(extractFrame).toHaveBeenCalledTimes(2)
+  })
+
+  it('sidecar 失败后的 pending 态不入缓存：重置后重进目录必须重新取图', async () => {
+    const tmdb = vi.fn(async () => ({ posterUrl: 'https://image.tmdb.org/t/p/w185/x.jpg' }))
+    const wall = useDavMediaWall({ proxyUrl: p => `proxy:${p}`, getApiKey: () => 'k', tmdb })
+    // sidecar 先命中，再模拟图片加载失败 → 降级 TMDB（此刻 info 是 pending）
+    wall.request(movie, [movie, cover])
+    expect(wall.infos.get('/movie.mp4')?.imageKind).toBe('sidecar')
+    wall.markImageFailed('/movie.mp4')
+    wall.reset() // TMDB 结果迟到，被代际丢弃
+    await flush()
+
+    // 重进目录：不能命中缓存里的 pending 骨架；sidecar 应重新生效
+    wall.request(movie, [movie, cover])
+    expect(wall.infos.get('/movie.mp4')).toMatchObject({ state: 'ready', imageKind: 'sidecar' })
+  })
+
+  it('「取不到图」的结论 5 分钟后失效，允许重试', async () => {
+    vi.useFakeTimers()
+    try {
+      const extractFrame = vi.fn(async () => null)
+      const wall = useDavMediaWall({
+        proxyUrl: p => `proxy:${p}`,
+        getApiKey: () => '',
+        extractFrame,
+      })
+      wall.request(movie, [movie])
+      await vi.advanceTimersByTimeAsync(0)
+      expect(wall.infos.get('/movie.mp4')?.state).toBe('icon')
+
+      wall.reset()
+      vi.setSystemTime(Date.now() + 6 * 60_000)
+      wall.request(movie, [movie])
+      await vi.advanceTimersByTimeAsync(0)
+      expect(extractFrame).toHaveBeenCalledTimes(2)
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+})

@@ -5,7 +5,6 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
-import { NSelect } from 'naive-ui'
 import { resetDesktopPlatformForTest, setDesktopPlatform } from '@/platform/current'
 import { DAV_PROBE_CACHE_KEY } from '@/utils/dav-content-probe'
 import { createFakePlatform } from '../../test/fake-platform'
@@ -152,8 +151,8 @@ describe('LocalPlay WebDAV 账号表单', () => {
     await clickTab(wrapper, 'WebDAV 网盘')
     await wrapper.find('button[title="添加账号"]').trigger('click')
 
-    wrapper.findComponent(NSelect).vm.$emit('update:value', 'jianguoyun')
-    await nextTick()
+    // 服务商已换成原生 select（与页面其余控件同一套视觉），直接设值即可
+    await wrapper.find('select.lp-select').setValue('jianguoyun')
 
     const url = wrapper.find('input[readonly]')
     expect(url.exists()).toBe(true)
@@ -261,8 +260,7 @@ describe('LocalPlay WebDAV 账号表单', () => {
     const wrapper = mountPage()
     await clickTab(wrapper, 'WebDAV 网盘')
     await wrapper.find('button[title="添加账号"]').trigger('click')
-    wrapper.findComponent(NSelect).vm.$emit('update:value', 'custom')
-    await nextTick()
+    await wrapper.find('select.lp-select').setValue('custom')
     await wrapper.find('input[placeholder="https://…"]').setValue('http://192.168.1.10:5005')
     await wrapper.find('input[autocomplete="username"]').setValue('u')
     await wrapper.find('input[autocomplete="current-password"]').setValue('p')
@@ -412,6 +410,46 @@ describe('LocalPlay WebDAV 账号表单', () => {
     const cache = JSON.parse(localStorage.getItem(DAV_PROBE_CACHE_KEY) || '{}')
     expect(cache.acc1?.['/TV/ShowA']).toBeUndefined()
   })
+
+  it('列表视图同样按剧集聚合：两集只一行，点开选集并高亮正在播的集', async () => {
+    const xml = `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">
+    <D:response><D:href>/dav/Show.S01E01.mp4</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>10</D:getcontentlength></D:prop></D:propstat></D:response>
+    <D:response><D:href>/dav/Show.S01E02.mp4</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>10</D:getcontentlength></D:prop></D:propstat></D:response>
+  </D:multistatus>`
+    fake.legacy.respond('zplayer:webdav-media:register', () => ({ ok: true, accId: 'acc1', port: 1234, token: 'tok' }))
+    fake.legacy.respond('zplayer:fetch', () => ({ statusCode: 207, data: xml }))
+    const wrapper = mountPage()
+    await fillDavForm(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    await wrapper.find('button[title="列表视图"]').trigger('click')
+    await flushPromises()
+    const rows = wrapper.findAll('.lp-browser .lp-row')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.text()).toContain('2 集')
+
+    await rows[0]!.trigger('click')
+    expect(wrapper.findAll('.dav-picker-item')).toHaveLength(2)
+    await wrapper.findAll('.dav-picker-item')[1]!.trigger('click')
+    await flushPromises()
+
+    // 播的是第 2 集，聚合行仍要高亮（不能只认封面那集）
+    expect(wrapper.find('.lp-browser .lp-row').classes()).toContain('active')
+  })
+
+  it('筛选无匹配时给出「没有匹配的文件」，而不是一片空白', async () => {
+    fake.legacy.respond('zplayer:webdav-media:register', () => ({ ok: true, accId: 'acc1', port: 1234, token: 'tok' }))
+    fake.legacy.respond('zplayer:fetch', () => ({ statusCode: 207, data: PROPFIND_XML }))
+    const wrapper = mountPage()
+    await fillDavForm(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    await wrapper.find('.lp-filter--browser input').setValue('zzz-not-exist')
+    await flushPromises()
+    expect(wrapper.find('.lp-browser .lp-empty-list').text()).toContain('没有匹配的文件')
+  })
 })
 
 const PROPFIND_XML = `<?xml version="1.0"?>
@@ -429,10 +467,41 @@ const PROPFIND_XML = `<?xml version="1.0"?>
 async function fillDavForm(wrapper: ReturnType<typeof mountPage>) {
   await clickTab(wrapper, 'WebDAV 网盘')
   await wrapper.find('button[title="添加账号"]').trigger('click')
-  wrapper.findComponent(NSelect).vm.$emit('update:value', 'jianguoyun')
-  await nextTick()
+  await wrapper.find('select.lp-select').setValue('jianguoyun')
   await wrapper.find('input[autocomplete="username"]').setValue('me@example.com')
   await wrapper.find('input[autocomplete="current-password"]').setValue('app-pass')
 }
+
+describe('LocalPlay WebDAV 凭据持久化', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    ;(fake.platform.credentialStore.set as any).mockClear()
+    ;(fake.platform.credentialStore.get as any).mockClear()
+  })
+
+  it('账号凭据交给凭据桥（主进程加密落盘），渲染层持久化面不落明文密码', async () => {
+    fake.legacy.respond('zplayer:fetch', () => ({ statusCode: 207, data: PROPFIND_XML }))
+    fake.legacy.respond('zplayer:webdav-media:register', () => ({ ok: true, accId: 'acc1', port: 1234, token: 'tok' }))
+    const wrapper = mountPage()
+    await fillDavForm(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    // 凭据桥收到账号（含密码）→ 由主进程 safeStorage 加密落盘
+    const setCalls = (fake.platform.credentialStore.set as any).mock.calls as any[]
+    const davCalls = setCalls.filter(call => call[0] === 'dav-media')
+    expect(davCalls.length).toBeGreaterThan(0)
+    // 启动时的空列表回写应被指纹去重挡掉：真正落盘的只有这条账号
+    expect(davCalls.every(call => call[1].length === 1)).toBe(true)
+    expect(davCalls[davCalls.length - 1][1][0].password).toBe('app-pass')
+
+    // 老版本的明文 localStorage 键不得再出现；任何键里都不能有密码
+    expect(localStorage.getItem('__webdav_media_accounts__')).toBeNull()
+    const dumped = Object.keys(localStorage)
+      .map(k => localStorage.getItem(k) || '')
+      .join('|')
+    expect(dumped).not.toContain('app-pass')
+  })
+})
 
 afterAll(() => { resetDesktopPlatformForTest() })

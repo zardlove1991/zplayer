@@ -116,6 +116,8 @@ export function createElectronPlatform(): DesktopPlatform {
       const channels: Record<DesktopCredentialKey, { get: string, set: string }> = {
         webdav: { get: 'zplayer:webdav-config:get', set: 'zplayer:webdav-config:set' },
         github: { get: 'zplayer:github-config:get', set: 'zplayer:github-config:set' },
+        // WebDAV 媒体墙账号（地址/账号/密码）：主进程 safeStorage 加密落盘
+        'dav-media': { get: 'zplayer:dav-media-accounts:get', set: 'zplayer:dav-media-accounts:set' },
       }
       return {
         get: key => api().invoke(channels[key].get),

@@ -1,9 +1,14 @@
 // WebDAV 视频首帧抽取：用一个隐藏 <video> seek 到片头附近，画到 canvas 取 JPEG。
 // 代理响应必须带 Access-Control-Allow-Origin，且 crossOrigin 要在 src 之前设置，
 // 否则 canvas 被污染、toDataURL 抛异常。
+//
+// 输出必须是 2:3（海报比例）：媒体墙卡片是 2:3 竖版，若这里出 16:9，
+// CSS 的 object-fit: cover 会把画面竖切——16:9 塞进 2:3 后只剩中间约 38% 宽度，
+// 两侧各裁掉三成（2026-12-05 实测：横版画面被切成竖条）。
+// 所以这里直接出竖版海报：画面完整 contain 居中（不裁任何内容）+ 放大模糊的背景填充四周。
 const DEFAULT_TIMEOUT_MS = 15_000
 const FRAME_WIDTH = 320
-const FRAME_HEIGHT = 180
+const FRAME_HEIGHT = 480
 
 /** 取 15% 时长做封面帧，夹在 3–30 秒（太短从 3s 起，太长最多 30s）。 */
 export function clampSeekTime(duration: number): number {
@@ -18,15 +23,36 @@ function drawFrame(video: HTMLVideoElement): string {
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('canvas 2d context unavailable')
 
-  // contain 留黑边，避免拉伸变形
   const vw = video.videoWidth || FRAME_WIDTH
   const vh = video.videoHeight || FRAME_HEIGHT
-  const scale = Math.min(FRAME_WIDTH / vw, FRAME_HEIGHT / vh)
-  const dw = vw * scale
-  const dh = vh * scale
-  ctx.fillStyle = '#000'
+
+  // 1) 深色底：blur 不可用（老内核 / canvas filter 未实现）时也不透明，不会出现透明格
+  ctx.fillStyle = '#12141a'
   ctx.fillRect(0, 0, FRAME_WIDTH, FRAME_HEIGHT)
-  ctx.drawImage(video, (FRAME_WIDTH - dw) / 2, (FRAME_HEIGHT - dh) / 2, dw, dh)
+
+  // 2) 背景：画面按 cover 放大铺满 + 模糊压暗（多放大 25% 让模糊边界落在画布外，避免边缘半透明）
+  const bgScale = Math.max(FRAME_WIDTH / vw, FRAME_HEIGHT / vh) * 1.25
+  const bgW = vw * bgScale
+  const bgH = vh * bgScale
+  const prevFilter = ctx.filter
+  try {
+    ctx.filter = 'blur(22px) brightness(0.45)'
+  }
+  catch {
+    /* 不支持 ctx.filter：退化为纯深色底（前景仍完整） */
+  }
+  try {
+    ctx.drawImage(video, (FRAME_WIDTH - bgW) / 2, (FRAME_HEIGHT - bgH) / 2, bgW, bgH)
+  }
+  finally {
+    try { ctx.filter = prevFilter } catch { /* 忽略还原失败 */ }
+  }
+
+  // 3) 前景：完整画面 contain 居中——绝不裁切内容（2:3 海报的关键约束）
+  const fgScale = Math.min(FRAME_WIDTH / vw, FRAME_HEIGHT / vh)
+  const fgW = vw * fgScale
+  const fgH = vh * fgScale
+  ctx.drawImage(video, (FRAME_WIDTH - fgW) / 2, (FRAME_HEIGHT - fgH) / 2, fgW, fgH)
   return canvas.toDataURL('image/jpeg', 0.72)
 }
 

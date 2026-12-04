@@ -622,6 +622,42 @@ ipcMain.handle('zplayer:github-config:set', async (_event, config) => {
   }
 })
 
+// ========== IPC：WebDAV 媒体账号持久化（safeStorage 加密） ==========
+// 媒体墙账号（地址/账号/密码）落 userData/webdav-media-accounts.json，
+// 密码经 OS 级 safeStorage 加密（同 2.4.4 的 webdav/github 先例）。
+// 2026-12-05：此前渲染层把明文密码写进 localStorage（__webdav_media_accounts__），
+// 改走本通道后，渲染层持久化面不再出现密码明文。
+function davMediaAccountsFile() {
+  return path.join(app.getPath('userData'), 'webdav-media-accounts.json')
+}
+
+ipcMain.handle('zplayer:dav-media-accounts:get', async () => {
+  try {
+    const raw = await fsp.readFile(davMediaAccountsFile(), 'utf8')
+    const list = decryptConfigBlob(raw)
+    return Array.isArray(list) ? list : null
+  }
+  catch {
+    return null
+  }
+})
+
+ipcMain.handle('zplayer:dav-media-accounts:set', async (_event, list) => {
+  const file = davMediaAccountsFile()
+  try {
+    // 空列表 = 删除语义（不留含密码的加密残档）
+    if (!Array.isArray(list) || !list.length) {
+      await fsp.rm(file, { force: true })
+      return
+    }
+    await fsp.mkdir(path.dirname(file), { recursive: true })
+    await fsp.writeFile(file, encryptConfigBlob(list), 'utf8')
+  }
+  catch (err) {
+    console.error('[main] dav media accounts persist failed:', err)
+  }
+})
+
 // 外部链接走系统默认浏览器（渲染层 window.open 只会开无地址栏的 Electron 子窗）。
 // 只放行 http/https，防 file:/js: 等协议被外部打开。
 ipcMain.handle('zplayer:open-external', async (_event, url) => {
