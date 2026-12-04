@@ -1,0 +1,213 @@
+// WebDAV 空目录探测：递归确认目录内是否有视频，限深、限次、可取消。
+// 判定必须是 fail-open：只有「深度/预算内完整枚举且无视频」才返回 none，
+// 任何不确定（深度截断、预算耗尽、出错、取消）都是 unknown（保留显示）。
+import { WEBDAV_VIDEO_EXTENSIONS } from './webdav'
+
+export type DavVideoState = 'has' | 'none' | 'unknown'
+
+export interface ProbeListEntry { href: string; name: string; isDir: boolean }
+
+export interface VideoProbeOptions {
+  list: (path: string) => Promise<ProbeListEntry[]>
+  maxDepth?: number       // 3
+  perDirBudget?: number   // 12
+  totalBudget?: number    // 120
+  concurrency?: number    // 3
+  isCancelled?: () => boolean
+}
+
+export interface DavProbeCacheEntry { has: boolean | null; at: number }
+
+export const DAV_PROBE_CACHE_KEY = 'zplayer:dav:dir-videos:v1'
+export const PROBE_NONE_TTL_MS = 86_400_000
+export const PROBE_UNKNOWN_TTL_MS = 600_000
+
+const MAX_CACHE_ENTRIES = 200
+
+interface RootState {
+  result?: DavVideoState
+  /** 该输入目录尚未完成的探测任务数（含排队与执行中）。 */
+  open: number
+  /** 该输入目录已消耗的 PROPFIND 次数。 */
+  spent: number
+}
+
+interface ProbeTask {
+  root: string
+  path: string
+  /** 输入目录为 0；列出它得到的子目录为 1。 */
+  depth: number
+}
+
+/** 拼接子目录路径：父路径 + 条目名（条目名即最后一段，避免依赖 href 形态）。 */
+function joinPath(parent: string, name: string): string {
+  const base = parent.replace(/\/+$/, '')
+  const child = name.trim().replace(/^\/+|\/+$/g, '')
+  return `${base}/${child}` || '/'
+}
+
+function hasVideo(entries: ProbeListEntry[]): boolean {
+  return entries.some((entry) => {
+    if (entry.isDir) return false
+    const i = entry.name.lastIndexOf('.')
+    return i >= 0 && WEBDAV_VIDEO_EXTENSIONS.has(entry.name.slice(i).toLowerCase())
+  })
+}
+
+export function createVideoProbe(opts: VideoProbeOptions): {
+  probe: (dirs: string[]) => Promise<Map<string, DavVideoState>>
+} {
+  const maxDepth = opts.maxDepth ?? 3
+  const perDirBudget = opts.perDirBudget ?? 12
+  const totalBudget = opts.totalBudget ?? 120
+  const concurrency = Math.max(1, opts.concurrency ?? 3)
+
+  return {
+    probe(dirs: string[]): Promise<Map<string, DavVideoState>> {
+      return new Promise((resolve) => {
+        const states = new Map<string, RootState>()
+        const results = new Map<string, DavVideoState>()
+        const queue: ProbeTask[] = []
+        let spent = 0
+        let active = 0
+        let settled = false
+
+        for (const dir of dirs) states.set(dir, { open: 0, spent: 0 })
+
+        const finish = (root: string, state: DavVideoState) => {
+          if (results.has(root)) return
+          results.set(root, state)
+          states.get(root)!.result = state
+        }
+
+        const settle = () => {
+          if (settled) return
+          settled = true
+          for (const dir of dirs) {
+            if (!results.has(dir)) results.set(dir, opts.isCancelled?.() ? 'unknown' : 'none')
+          }
+          resolve(results)
+        }
+
+        const processTask = async (task: ProbeTask) => {
+          const st = states.get(task.root)!
+          try {
+            if (st.result) return
+            if (opts.isCancelled?.()) {
+              finish(task.root, 'unknown')
+              return
+            }
+            if (spent >= totalBudget || st.spent >= perDirBudget) {
+              finish(task.root, 'unknown')
+              return
+            }
+            spent++
+            st.spent++
+
+            let entries: ProbeListEntry[]
+            try {
+              entries = await opts.list(task.path)
+            }
+            catch {
+              finish(task.root, 'unknown')
+              return
+            }
+            if (st.result) return
+            if (hasVideo(entries)) {
+              finish(task.root, 'has')
+              return
+            }
+
+            const subdirs = entries.filter(entry => entry.isDir)
+            if (!subdirs.length) return // 此分支完整枚举，交给 open 计数判定
+
+            const nextDepth = task.depth + 1
+            if (nextDepth > maxDepth) {
+              // 还有未展开的子目录：不能判 none
+              finish(task.root, 'unknown')
+              return
+            }
+            for (const sub of subdirs) {
+              st.open++
+              queue.push({ root: task.root, path: joinPath(task.path, sub.name), depth: nextDepth })
+            }
+          }
+          finally {
+            st.open--
+            if (st.open === 0 && !st.result) finish(task.root, 'none')
+          }
+        }
+
+        const pump = () => {
+          // 队列按 FIFO 消费：第一轮（每个输入目录各一次）先于第二轮子目录
+          while (active < concurrency && queue.length) {
+            const task = queue.shift()!
+            active++
+            void processTask(task).then(() => {
+              active--
+              pump()
+            })
+          }
+          if (active === 0 && !queue.length) settle()
+        }
+
+        for (const dir of dirs) {
+          const st = states.get(dir)!
+          st.open = 1
+          queue.push({ root: dir, path: dir, depth: 0 })
+        }
+        pump()
+      })
+    },
+  }
+}
+
+export function isProbeCacheFresh(entry: DavProbeCacheEntry, now: number = Date.now()): boolean {
+  const ttl = entry.has === false ? PROBE_NONE_TTL_MS : PROBE_UNKNOWN_TTL_MS
+  return now - entry.at < ttl
+}
+
+type ProbeCacheMap = Record<string, Record<string, DavProbeCacheEntry>>
+
+function readAllProbeCache(): ProbeCacheMap {
+  try {
+    const raw = localStorage.getItem(DAV_PROBE_CACHE_KEY)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed as ProbeCacheMap : {}
+  }
+  catch {
+    return {}
+  }
+}
+
+export function readProbeCache(accId: string): Record<string, DavProbeCacheEntry> {
+  return readAllProbeCache()[accId] ?? {}
+}
+
+export function saveProbeCache(accId: string, entries: Record<string, DavProbeCacheEntry>): void {
+  try {
+    const all = readAllProbeCache()
+    all[accId] = entries
+
+    // 全账号合计超过上限：按 at 最旧淘汰
+    const flat: Array<{ accId: string, path: string, at: number }> = []
+    for (const [id, map] of Object.entries(all)) {
+      for (const [path, entry] of Object.entries(map)) flat.push({ accId: id, path, at: entry.at })
+    }
+    if (flat.length > MAX_CACHE_ENTRIES) {
+      flat.sort((a, b) => a.at - b.at)
+      for (const item of flat.slice(0, flat.length - MAX_CACHE_ENTRIES)) {
+        const map = all[item.accId]
+        if (!map) continue
+        delete map[item.path]
+        if (!Object.keys(map).length) delete all[item.accId]
+      }
+    }
+
+    localStorage.setItem(DAV_PROBE_CACHE_KEY, JSON.stringify(all))
+  }
+  catch {
+    // 缓存只是优化，读写失败静默忽略
+  }
+}

@@ -1,0 +1,78 @@
+// @vitest-environment happy-dom
+// 空目录探测：限深、限次、可取消，判定只允许「完整枚举无视频」为 none。
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createVideoProbe, isProbeCacheFresh, readProbeCache, saveProbeCache } from './dav-content-probe'
+
+const file = (name: string, isDir = false) => ({ href: `/${name}`, name, isDir })
+const tree: Record<string, any[]> = {
+  '/': [file('A', true), file('B', true)],
+  '/A': [file('a.mkv')],
+  '/B': [file('C', true)],
+  '/B/C': [file('doc.pdf')],
+}
+const makeList = (calls: string[] = []) => async (path: string) => {
+  calls.push(path)
+  return tree[path] ?? []
+}
+
+beforeEach(() => localStorage.clear())
+
+describe('createVideoProbe', () => {
+  it('任意深度命中有视频 → has', async () => {
+    const probe = createVideoProbe({ list: makeList() })
+    const r = await probe.probe(['/A'])
+    expect(r.get('/A')).toBe('has')
+  })
+
+  it('完整枚举无视频 → none', async () => {
+    const probe = createVideoProbe({ list: makeList() })
+    const r = await probe.probe(['/B'])
+    expect(r.get('/B')).toBe('none')
+  })
+
+  it('触到深度上限 → unknown（不能误藏深目录）', async () => {
+    const deep: Record<string, any[]> = {
+      '/X': [file('Y', true)],
+      '/X/Y': [file('Z', true)],
+      '/X/Y/Z': [file('W', true)],
+      '/X/Y/Z/W': [file('movie.mkv')],
+    }
+    const probe = createVideoProbe({ list: async p => deep[p] ?? [], maxDepth: 2 })
+    expect((await probe.probe(['/X'])).get('/X')).toBe('unknown')
+  })
+
+  it('单目录预算耗尽 → unknown', async () => {
+    const wide: Record<string, any[]> = { '/W': Array.from({ length: 20 }, (_, i) => file(`D${i}`, true)) }
+    wide['/W'].forEach((_, i) => { wide[`/W/D${i}`] = [file(`d${i}.pdf`)] })
+    const probe = createVideoProbe({ list: async p => wide[p] ?? [], perDirBudget: 3 })
+    expect((await probe.probe(['/W'])).get('/W')).toBe('unknown')
+  })
+
+  it('全局预算在多目录间共享', async () => {
+    const calls: string[] = []
+    const probe = createVideoProbe({ list: makeList(calls), totalBudget: 2 })
+    const r = await probe.probe(['/A', '/B'])
+    expect(calls.length).toBeLessThanOrEqual(2)
+    expect(r.get('/B')).toBe('unknown')
+  })
+
+  it('取消后返回 unknown', async () => {
+    const probe = createVideoProbe({ list: makeList(), isCancelled: () => true })
+    expect((await probe.probe(['/A'])).get('/A')).toBe('unknown')
+  })
+})
+
+describe('probe cache', () => {
+  it('none 缓存 24h、unknown 缓存 10min', () => {
+    const now = Date.now()
+    expect(isProbeCacheFresh({ has: false, at: now }, now)).toBe(true)
+    expect(isProbeCacheFresh({ has: false, at: now - 86_400_001 }, now)).toBe(false)
+    expect(isProbeCacheFresh({ has: null, at: now - 599_000 }, now)).toBe(true)
+    expect(isProbeCacheFresh({ has: null, at: now - 600_001 }, now)).toBe(false)
+  })
+  it('按账号持久化与读回', () => {
+    saveProbeCache('acc1', { '/A': { has: false, at: 1 } })
+    expect(readProbeCache('acc1')).toEqual({ '/A': { has: false, at: 1 } })
+    expect(readProbeCache('acc2')).toEqual({})
+  })
+})
