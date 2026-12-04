@@ -70,7 +70,14 @@ export function parseMediaName(filename: string): { title: string, year?: string
  */
 export function pickSidecarImage(videoName: string, siblings: WebDAVDirEntry[]): WebDAVDirEntry | null {
   const stem = stemOf(videoName).toLowerCase()
+  // release 风格文件名（A.2014.1080p.mp4）与简单封面图（A.jpg）按解析出的片名匹配
+  const title = parseMediaName(videoName).title.toLowerCase()
   const images = siblings.filter(e => !e.isDir && IMAGE_EXTENSIONS.has(extensionOf(e.name)))
   const byStem = (want: string) => images.find(e => stemOf(e.name).toLowerCase() === want)
-  return byStem(stem) ?? byStem('poster') ?? byStem('folder') ?? byStem('cover') ?? null
+  // 图片基名是视频基名的前缀（以 .- _ 空格 等分隔符断开），视为同一片的封面
+  const byPrefix = images.find((e) => {
+    const s = stemOf(e.name).toLowerCase()
+    return s.length > 0 && ['.', ' ', '-', '_'].some(sep => stem.startsWith(`${s}${sep}`))
+  })
+  return byStem(stem) ?? byStem(title) ?? byPrefix ?? byStem('poster') ?? byStem('folder') ?? byStem('cover') ?? null
 }
