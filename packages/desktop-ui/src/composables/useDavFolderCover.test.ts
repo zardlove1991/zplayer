@@ -30,6 +30,31 @@ describe('useDavFolderCover', () => {
     expect(cover.covers.get(d.href)?.url).toBeUndefined()
   })
 
+  it('整名搜不到时按拆分候选重搜（周华健_齐豫 → 周华健）', async () => {
+    const search = vi.fn(async (kw: string) =>
+      kw === '周华健_齐豫' ? [] : kw === '周华健' ? [artist('周华健')] : [artist('齐豫')])
+    const cover = useDavFolderCover({ search })
+    const d = dir('周华健_齐豫')
+    cover.requestAll([d])
+    await vi.waitFor(() => expect(cover.covers.get(d.href)?.state).toBe('ready'))
+    expect(search).toHaveBeenCalledWith('周华健_齐豫')
+    expect(search).toHaveBeenCalledWith('周华健')
+    expect(cover.covers.get(d.href)?.url).toBe('https://img/周华健.jpg')
+  })
+
+  it('唯一近名兜底：徐小薇 → 徐薇；多个候选时不认', async () => {
+    const near = useDavFolderCover({ search: vi.fn(async () => [artist('徐薇')]) })
+    const d = dir('徐小薇')
+    near.requestAll([d])
+    await vi.waitFor(() => expect(near.covers.get(d.href)?.state).toBe('ready'))
+    expect(near.covers.get(d.href)?.url).toBe('https://img/徐薇.jpg')
+
+    const ambiguous = useDavFolderCover({ search: vi.fn(async () => [artist('徐薇'), artist('徐小凤')]) })
+    const d2 = dir('徐小薇', '/徐小薇2/')
+    ambiguous.requestAll([d2])
+    await vi.waitFor(() => expect(ambiguous.covers.get(d2.href)?.state).toBe('none'))
+  })
+
   it('搜索失败降级文件夹图标，且失败结果缓存不重复搜', async () => {
     const search = vi.fn(async () => { throw new Error('offline') })
     const cover = useDavFolderCover({ search })
