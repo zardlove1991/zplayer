@@ -3,12 +3,14 @@ import type { WallMediaInfo } from '@/composables/useDavMediaWall'
 import type { DavAudioInfo } from '@/composables/useDavAudioMeta'
 import type { DavFolderCoverInfo } from '@/composables/useDavFolderCover'
 import type { WebDAVDirEntry } from '@/utils/webdav'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 const props = withDefaults(defineProps<{
   entry: WebDAVDirEntry
-  kind: 'dir' | 'video' | 'audio'
+  kind: 'dir' | 'video' | 'audio' | 'image'
   info?: WallMediaInfo
+  /** 图片卡：直出的图片地址（走本机 /dav 代理），不需要取图管线 */
+  imageSrc?: string
   /** 音频刮削结果：封面/歌手/时长（标签 → sidecar → 在线） */
   audioInfo?: DavAudioInfo
   /** 文件夹封面：按目录名（歌手名）搜到的歌手头像 */
@@ -65,6 +67,9 @@ function fmtDuration(seconds: number): string {
 
 const metaText = computed(() => {
   if (props.kind === 'dir') return '文件夹'
+  if (props.kind === 'image') {
+    return [sizeText.value, extension.value].filter(Boolean).join(' · ')
+  }
   if (props.kind === 'audio') {
     const parts: string[] = []
     if (props.audioInfo?.artist) parts.push(props.audioInfo.artist)
@@ -93,6 +98,7 @@ const titleAttr = computed(() => (isSeries.value ? `${titleText.value}（${props
 const hasImage = computed(() => {
   if (props.kind === 'video') return !!props.info?.imageUrl
   if (props.kind === 'audio') return !!props.audioInfo?.coverUrl
+  if (props.kind === 'image') return !!props.imageSrc && !srcFailed.value
   return !!props.folderCover?.url
 })
 /** 仍在取图管线里（未入队 / pending）：显示骨架，而不是「无封面」图标。 */
@@ -100,6 +106,7 @@ const showSkeleton = computed(() => {
   if (hasImage.value) return false
   if (props.kind === 'video') return props.info?.state !== 'icon'
   if (props.kind === 'audio') return props.audioInfo?.state === 'pending'
+  if (props.kind === 'image') return false
   return props.folderCover?.state === 'pending'
 })
 /** sidecar 是用户自己的图（比例未知）：模糊背景 + 完整前景，绝不裁切内容。 */
@@ -107,12 +114,23 @@ const isSidecar = computed(() => props.info?.imageKind === 'sidecar' || props.au
 const imageUrl = computed(() => {
   if (props.kind === 'video') return props.info?.imageUrl || ''
   if (props.kind === 'audio') return props.audioInfo?.coverUrl || ''
+  if (props.kind === 'image') return props.imageSrc || ''
   return props.folderCover?.url || ''
 })
 /** 模糊底图加载失败：去掉底图，只留前景（避免出现破图标） */
 const backdropFailed = ref(false)
+/** 图片卡地址加载失败：回退图标态（地址是死的，没有降级管线可走） */
+const srcFailed = ref(false)
+watch(() => props.imageSrc, () => { srcFailed.value = false })
+
+function onImageError() {
+  if (props.kind === 'image') srcFailed.value = true
+  emit('image-error')
+}
 
 onMounted(() => {
+  // 图片卡地址已知：没有取图管线可走
+  if (props.kind === 'image') return
   if (props.kind === 'dir' && props.folderCover?.url) return
   if (props.kind === 'video' && props.info?.imageUrl) return
   if (props.kind === 'audio' && props.audioInfo?.coverUrl) return
@@ -142,7 +160,7 @@ onUnmounted(() => {
     ref="root"
     type="button"
     class="dav-card"
-    :class="{ 'dav-card--dir': kind === 'dir', 'dav-card--audio': kind === 'audio', 'dav-card--active': active, 'dav-card--series': isSeries }"
+    :class="{ 'dav-card--dir': kind === 'dir', 'dav-card--audio': kind === 'audio', 'dav-card--square': kind === 'audio' || kind === 'image', 'dav-card--active': active, 'dav-card--series': isSeries }"
     :title="titleAttr"
     @click="emit('open')"
   >
@@ -162,7 +180,7 @@ onUnmounted(() => {
           :src="imageUrl"
           :alt="titleText"
           loading="lazy"
-          @error="emit('image-error')"
+          @error="onImageError"
         >
       </template>
       <span v-else-if="showSkeleton" class="dav-card-skeleton" aria-hidden="true" />
@@ -174,6 +192,11 @@ onUnmounted(() => {
           <path d="M9 18V5l11-2v13" />
           <circle cx="6" cy="18" r="3" />
           <circle cx="17" cy="16" r="3" />
+        </svg>
+        <svg v-else-if="kind === 'image'" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="14" rx="2" />
+          <circle cx="8.5" cy="10" r="1.5" />
+          <path d="M21 16l-5-5L6 19" />
         </svg>
         <svg v-else viewBox="0 0 24 24" aria-hidden="true">
           <rect x="3" y="5" width="18" height="14" rx="2" />
@@ -210,7 +233,7 @@ onUnmounted(() => {
 
 /* 音乐封面通常是方形：与海报区分，不裁切专辑图。文件夹卡统一用 2:3，
    有/无封面的文件夹在同一行高度才一致（头像靠 object-fit 裁切填充） */
-.dav-card--audio { aspect-ratio: 1 / 1; }
+.dav-card--square { aspect-ratio: 1 / 1; }
 
 .dav-card:hover {
   border-color: var(--border-hover);

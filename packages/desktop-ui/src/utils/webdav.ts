@@ -418,6 +418,9 @@ export const WEBDAV_VIDEO_EXTENSIONS = new Set(['.mp4', '.m4v', '.webm', '.mkv',
 /** 音乐文件白名单：NAS 的曲库目录同样应该可见、可播（<video> 元素能播纯音频）。 */
 export const WEBDAV_AUDIO_EXTENSIONS = new Set(['.mp3', '.flac', '.m4a', '.aac', '.wav', '.ogg', '.opus', '.ape', '.wma'])
 
+/** 图片白名单：浏览器 <img> 直出缩略图，点开走全屏预览（不进播放舞台）。 */
+export const WEBDAV_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.avif'])
+
 export async function persistWebDAVConfig(config: WebDAVConfig): Promise<void> {
   // 凭据走领域桥（Electron=主进程 userData 文件，通道与 legacy 形态逐字节一致；
   // Tauri=appData JSON；桥不可用（纯浏览器）降级 localStorage）

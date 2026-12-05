@@ -31,6 +31,7 @@ import {
   persistDavMediaAccounts,
   probeDavMediaPersistMode,
   WEBDAV_AUDIO_EXTENSIONS,
+  WEBDAV_IMAGE_EXTENSIONS,
   WEBDAV_VIDEO_EXTENSIONS,
   type DavMediaPersistMode,
   type WebDAVDirEntry,
@@ -49,6 +50,7 @@ import { useDavFolderCover, type DavFolderCoverInfo } from '@/composables/useDav
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { pickSidecarImage } from '@/utils/dav-media'
 import DavMediaCard from '@/components/dav/DavMediaCard.vue'
+import DavImageViewer from '@/components/dav/DavImageViewer.vue'
 import DavEpisodePicker from '@/components/dav/DavEpisodePicker.vue'
 import { groupDavVideos, sortDavEntries, type DavSeries } from '@/utils/dav-group'
 import LocalPlayerStage from '@/components/local/LocalPlayerStage.vue'
@@ -327,6 +329,7 @@ const davExtOf = (name: string): string => {
 const davSortedEntries = computed(() => sortDavEntries(davEntries.value))
 const davVideoEntries = computed(() => davSortedEntries.value.filter(e => !e.isDir && WEBDAV_VIDEO_EXTENSIONS.has(davExtOf(e.name))))
 const davAudioEntries = computed(() => davSortedEntries.value.filter(e => !e.isDir && WEBDAV_AUDIO_EXTENSIONS.has(davExtOf(e.name))))
+const davImageEntries = computed(() => davSortedEntries.value.filter(e => !e.isDir && WEBDAV_IMAGE_EXTENSIONS.has(davExtOf(e.name))))
 const davDirEntries = computed(() => davSortedEntries.value.filter(e => e.isDir))
 
 /** 同片名的视频聚合成一张剧集卡（NAS 上「剑来01~12」不该平铺 12 张几乎一样的卡）。 */
@@ -341,6 +344,7 @@ function davMatchFilter(name: string): boolean {
 }
 const davFilteredDirs = computed(() => davVisibleDirEntries.value.filter(e => davMatchFilter(e.name)))
 const davFilteredAudio = computed(() => davAudioEntries.value.filter(e => davMatchFilter(e.name)))
+const davFilteredImages = computed(() => davImageEntries.value.filter(e => davMatchFilter(e.name)))
 const davFilteredVideos = computed(() => davVideoEntries.value.filter(e => davMatchFilter(e.name)))
 const davFilteredSeries = computed(() => davVideoSeries.value.filter(g =>
   davMatchFilter(g.title) || g.files.some(f => davMatchFilter(f.name)),
@@ -367,7 +371,8 @@ function isDavSeriesActive(group: DavSeries): boolean {
 
 /** 筛选后是否还有任何可见条目（决定空态文案） */
 const davHasVisibleEntries = computed(() =>
-  davFilteredDirs.value.length + davFilteredSeries.value.length + davFilteredAudio.value.length > 0)
+  davFilteredDirs.value.length + davFilteredSeries.value.length + davFilteredAudio.value.length
+  + davFilteredImages.value.length > 0)
 const davFilterActive = computed(() => !!davFilterKeyword.value.trim())
 
 // ─── 媒体墙视图状态（持久化视图模式 / 空目录开关）───
@@ -475,6 +480,24 @@ function requestDavFolderCovers(entries: WebDAVDirEntry[]) {
 function onDavFolderImageError(entry: WebDAVDirEntry) {
   if (isVideoDir(entry)) davWall.markImageFailed(entry.href)
   else davFolderCover.markFailed(entry.href)
+}
+
+/** 图片全屏预览：左右切换只在当前目录筛选出的这批图片里走 */
+interface DavPreviewImage { name: string, url: string, size?: number }
+const davPreview = ref<{ items: DavPreviewImage[], index: number } | null>(null)
+
+function davImageUrl(entry: WebDAVDirEntry): string {
+  const acc = davActive.value
+  return acc ? davProxyUrl(acc, entry.href.replace(/\/+$/, '')) : ''
+}
+
+function openDavImage(entry: WebDAVDirEntry) {
+  const items = davFilteredImages.value
+  if (!items.length) return
+  davPreview.value = {
+    items: items.map(e => ({ name: e.name, url: davImageUrl(e), size: e.size })),
+    index: Math.max(0, items.findIndex(e => e.href === entry.href)),
+  }
 }
 
 /** 账号状态：已连接 / 认证失败 / 凭据未保存（降级路径丢密码，需重填）/ 待连接 */
@@ -909,6 +932,11 @@ function davUp() {
 }
 
 function playDav(entry: WebDAVDirEntry) {
+  // 图片只做全屏预览：进播放舞台只会黑屏报错
+  if (WEBDAV_IMAGE_EXTENSIONS.has(davExtOf(entry.name))) {
+    openDavImage(entry)
+    return
+  }
   // 音乐走全局音乐播放器，视频/其它才进播放舞台
   if (WEBDAV_AUDIO_EXTENSIONS.has(davExtOf(entry.name))) {
     void playDavAudio(entry)
@@ -1303,8 +1331,8 @@ onUnmounted(() => {
             </nav>
             <span class="lp-count">
               {{ davFilterActive
-                ? davFilteredDirs.length + davFilteredSeries.length + davFilteredAudio.length
-                : davVisibleDirEntries.length + davVideoEntries.length + davAudioEntries.length }} 项
+                ? davFilteredDirs.length + davFilteredSeries.length + davFilteredAudio.length + davFilteredImages.length
+                : davVisibleDirEntries.length + davVideoEntries.length + davAudioEntries.length + davImageEntries.length }} 项
             </span>
             <button
               class="lp-icon-btn"
@@ -1360,6 +1388,14 @@ onUnmounted(() => {
               @request="requestDavAudio(e)"
               @image-error="davAudio.markImageFailed(e.href)"
               @open="playDav(e)"
+            />
+            <DavMediaCard
+              v-for="e in davFilteredImages"
+              :key="`i-${e.href}`"
+              :entry="e"
+              kind="image"
+              :image-src="davImageUrl(e)"
+              @open="openDavImage(e)"
             />
           </div>
 
@@ -1423,6 +1459,20 @@ onUnmounted(() => {
                 </span>
               </span>
             </button>
+            <button
+              v-for="e in davFilteredImages"
+              :key="`i-${e.href}`"
+              class="lp-row"
+              @click="openDavImage(e)"
+            >
+              <span class="lp-thumb">
+                <img class="lp-thumb-img" :src="davImageUrl(e)" alt="" loading="lazy">
+              </span>
+              <span class="lp-row-info">
+                <span class="lp-row-name" :title="e.name">{{ e.name }}</span>
+                <span class="lp-row-meta">{{ fmtSize(e.size ?? 0) }} · {{ fileExt(e.name) }}</span>
+              </span>
+            </button>
           </div>
 
           <div v-if="!davLoading && !davHasVisibleEntries" class="lp-empty-list">
@@ -1472,6 +1522,15 @@ onUnmounted(() => {
       :active-href="davPlayingHref"
       @close="davSeriesOpen = null"
       @pick="pickDavEpisode"
+    />
+
+    <!-- 图片全屏预览（海报墙/列表里点图片） -->
+    <DavImageViewer
+      v-if="davPreview"
+      :items="davPreview.items"
+      :index="davPreview.index"
+      @close="davPreview = null"
+      @change="davPreview = { ...davPreview, index: $event }"
     />
   </div>
 </template>
