@@ -13,6 +13,7 @@ import type { WebDAVDirEntry } from './webdav'
 export const THUMB_VIDEO_EXTENSIONS: ReadonlySet<string> = new Set(['.mp4', '.m4v', '.webm', '.mov', '.mkv'])
 
 const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(['.jpg', '.jpeg', '.png', '.webp'])
+const LRC_EXTENSIONS: ReadonlySet<string> = new Set(['.lrc'])
 
 /** 常见 release 噪声：分辨率 / 编码 / 来源 / 音轨（ASCII 部分）。 */
 const NOISE_RE = /\b(?:2160p|1080p|720p|480p|4k|8k|x264|x265|h264|h265|hevc|av1|web[\s-]?dl|bluray|blu[\s-]?ray|brrip|bdrip|hdtv|dvdrip|remux|hdr|dolby|atmos|aac|ac3|dts|truehd)\b/gi
@@ -239,4 +240,47 @@ export function pickSidecarImage(videoName: string, siblings: WebDAVDirEntry[]):
     .filter(({ base }) => base.length > 0 && ['.', ' ', '-', '_'].some(sep => stem.startsWith(`${base}${sep}`)))
     .sort((a, b) => b.base.length - a.base.length)[0]?.entry
   return byStem(stem) ?? decorated ?? prefixMatch ?? byStem(title) ?? byStem('poster') ?? byStem('folder') ?? byStem('cover') ?? null
+}
+
+export interface ParsedAudioName {
+  title: string
+  artist?: string
+  /** 音轨号（01. 歌名.flac 这类命名） */
+  track?: number
+}
+
+/**
+ * 音乐文件名 → { title, artist?, track? }。
+ * 只认最常见的两种命名：`歌手 - 歌名` 和 `01. 歌名`；其余保留全名当标题，
+ * 让调用方用文件夹名兜底歌手，避免把歌名里的连字符误拆成歌手。
+ */
+export function parseAudioName(filename: string): ParsedAudioName {
+  let stem = stemOf(filename).trim()
+  if (!stem) stem = filename
+
+  let track: number | undefined
+  // 音轨号要在 `.` 归一成空格之前认：01. 歌名 → 歌名
+  const trackMatch = stem.match(/^(\d{1,2})\s*[.\-]\s*(.+)$/)
+  if (trackMatch) {
+    const n = Number(trackMatch[1])
+    if (n > 0) {
+      track = n
+      stem = trackMatch[2].trim()
+    }
+  }
+  stem = stem.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim()
+
+  // 只有两侧带空格（或被归一成空格的下划线）的连字符才当歌手/歌名分隔；
+  // Rock-Roll 这种歌名里的连字符不能被误拆。
+  const sep = stem.match(/^(.+?)\s+[-–—]\s+(.+)$/)
+  if (sep && sep[1].trim() && sep[2].trim()) {
+    return { title: sep[2].trim(), artist: sep[1].trim(), ...(track !== undefined ? { track } : {}) }
+  }
+  return { title: stem || filename, ...(track !== undefined ? { track } : {}) }
+}
+
+/** 同一目录里与音频同名的 `.lrc`（大小写不敏感）；只认同名，避免把别的歌歌词串过来。 */
+export function pickSidecarLrc(audioName: string, siblings: WebDAVDirEntry[]): WebDAVDirEntry | null {
+  const stem = stemOf(audioName).toLowerCase()
+  return siblings.find(e => !e.isDir && LRC_EXTENSIONS.has(extensionOf(e.name)) && stemOf(e.name).toLowerCase() === stem) ?? null
 }

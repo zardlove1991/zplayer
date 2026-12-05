@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import type { WallMediaInfo } from '@/composables/useDavMediaWall'
+import type { DavAudioInfo } from '@/composables/useDavAudioMeta'
 import type { WebDAVDirEntry } from '@/utils/webdav'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 const props = withDefaults(defineProps<{
   entry: WebDAVDirEntry
-  /** audio 只显示音乐图标，不进取图管线（TMDB/抽帧对纯音频无意义）。 */
   kind: 'dir' | 'video' | 'audio'
   info?: WallMediaInfo
+  /** 音频刮削结果：封面/歌手/时长（标签 → sidecar → 在线） */
+  audioInfo?: DavAudioInfo
   active?: boolean
   /** 剧集卡：覆盖标题（用聚合出的片名，而不是某个单集文件名） */
   displayTitle?: string
@@ -51,8 +53,24 @@ const sizeText = computed(() => {
 
 const isSeries = computed(() => (props.episodeCount || 0) > 1)
 
+function fmtDuration(seconds: number): string {
+  if (!seconds || !Number.isFinite(seconds) || seconds < 0) return ''
+  const m = Math.floor(seconds / 60)
+  const s = Math.floor(seconds % 60)
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
 const metaText = computed(() => {
   if (props.kind === 'dir') return '文件夹'
+  if (props.kind === 'audio') {
+    const parts: string[] = []
+    if (props.audioInfo?.artist) parts.push(props.audioInfo.artist)
+    const duration = fmtDuration(props.audioInfo?.duration || 0)
+    if (duration) parts.push(duration)
+    if (sizeText.value) parts.push(sizeText.value)
+    if (extension.value) parts.push(extension.value)
+    return parts.join(' · ')
+  }
   const parts: string[] = []
   if (isSeries.value) parts.push(`${props.episodeCount} 集`)
   if (props.info?.year) parts.push(props.info.year)
@@ -63,22 +81,29 @@ const metaText = computed(() => {
 })
 
 /** 卡片主标题：剧集卡用聚合片名，单文件用原文件名（避免刮错标题误导）。 */
-const titleText = computed(() => props.displayTitle || props.entry.name)
+const titleText = computed(() =>
+  props.kind === 'audio' ? (props.audioInfo?.title || props.entry.name) : (props.displayTitle || props.entry.name))
 /** tooltip：剧集卡给出集数，方便悬停确认 */
 const titleAttr = computed(() => (isSeries.value ? `${titleText.value}（${props.episodeCount} 集）` : props.entry.name))
 
-/** 有图可渲染（只视频卡会走到）。 */
-const hasImage = computed(() => props.kind === 'video' && !!props.info?.imageUrl)
+/** 有图可渲染：视频走媒体墙管线，音频走音乐刮削结果。 */
+const hasImage = computed(() => props.kind === 'video'
+  ? !!props.info?.imageUrl
+  : props.kind === 'audio' && !!props.audioInfo?.coverUrl)
 /** 仍在取图管线里（未入队 / pending）：显示骨架，而不是「无封面」图标。 */
-const showSkeleton = computed(() => props.kind === 'video' && !hasImage.value && props.info?.state !== 'icon')
+const showSkeleton = computed(() => !hasImage.value && (props.kind === 'video'
+  ? props.info?.state !== 'icon'
+  : props.audioInfo?.state === 'pending'))
 /** sidecar 是用户自己的图（比例未知）：模糊背景 + 完整前景，绝不裁切内容。 */
-const isSidecar = computed(() => props.info?.imageKind === 'sidecar')
-const imageUrl = computed(() => props.info?.imageUrl || '')
+const isSidecar = computed(() => props.info?.imageKind === 'sidecar' || props.audioInfo?.coverKind === 'sidecar')
+const imageUrl = computed(() => (props.kind === 'audio' ? props.audioInfo?.coverUrl : props.info?.imageUrl) || '')
 /** 模糊底图加载失败：去掉底图，只留前景（避免出现破图标） */
 const backdropFailed = ref(false)
 
 onMounted(() => {
-  if (props.kind !== 'video' || props.info?.imageUrl) return
+  if (props.kind === 'dir') return
+  if (props.kind === 'video' && props.info?.imageUrl) return
+  if (props.kind === 'audio' && props.audioInfo?.coverUrl) return
   if (typeof IntersectionObserver === 'undefined') {
     requestOnce()
     return
@@ -170,6 +195,9 @@ onUnmounted(() => {
   border-radius: var(--radius-md);
   transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
 }
+
+/* 音乐封面通常是方形：与海报区分，不裁切专辑图 */
+.dav-card--audio { aspect-ratio: 1 / 1; }
 
 .dav-card:hover {
   border-color: var(--border-hover);

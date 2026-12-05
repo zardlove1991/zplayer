@@ -1,6 +1,6 @@
 // 文件名解析与 sidecar 选择：媒体墙取图的第一级判据。
 import { describe, expect, it } from 'vitest'
-import { isThumbableVideo, parseMediaName, pickSidecarImage } from './dav-media'
+import { isThumbableVideo, parseAudioName, parseMediaName, pickSidecarImage, pickSidecarLrc } from './dav-media'
 
 const entry = (name: string, isDir = false) => ({
   href: `/${name}`, name, isDir,
@@ -82,6 +82,33 @@ describe('sidecar', () => {
   it('同名主体 + 后缀装饰（movie-poster / movie.fanart）', () => {
     expect(pickSidecarImage('movie.mkv', [entry('movie-poster.jpg')])?.name).toBe('movie-poster.jpg')
     expect(pickSidecarImage('movie.mkv', [entry('movie.fanart.jpg')])?.name).toBe('movie.fanart.jpg')
+  })
+})
+
+describe('parseAudioName', () => {
+  it('歌手 - 歌名', () => {
+    expect(parseAudioName('曾沛慈 - 多年后.flac')).toEqual({ title: '多年后', artist: '曾沛慈' })
+  })
+  it('音轨号前缀', () => {
+    expect(parseAudioName('01. 多年后.mp3')).toEqual({ title: '多年后', track: 1 })
+  })
+  it('无歌手分隔时只给标题（歌手由文件夹兜底）', () => {
+    expect(parseAudioName('多年后.flac')).toEqual({ title: '多年后' })
+  })
+  it('歌名中的连字符不误拆', () => {
+    expect(parseAudioName('Rock-Roll.mp3')).toEqual({ title: 'Rock-Roll' })
+  })
+})
+
+describe('pickSidecarLrc', () => {
+  it('只认同名 .lrc，大小写不敏感', () => {
+    const siblings = [entry('曾沛慈 - 多年后.LRC'), entry('别的歌.lrc')]
+    expect(pickSidecarLrc('曾沛慈 - 多年后.flac', siblings)?.name).toBe('曾沛慈 - 多年后.LRC')
+    expect(pickSidecarLrc('曾沛慈 - 多年后.flac', [entry('别的歌.lrc')])).toBeNull()
+  })
+  it('跳过目录项', () => {
+    const dir = { href: '/A.lrc/', name: 'A.lrc', isDir: true } as any
+    expect(pickSidecarLrc('A.flac', [dir])).toBeNull()
   })
 })
 

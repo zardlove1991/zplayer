@@ -29,6 +29,7 @@
     "gifenc": "^1.0.3",
     "hls.js": "^1.6.16",
     "md5": "^2.3.0",
+    "music-metadata": "^11.12.3",
     "morphicons": "^1.7.1",
     "node-html-parser": "^7.1.0",
     "qrcode": "^1.5.4",

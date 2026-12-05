@@ -40,6 +40,13 @@ export interface MusicSong {
    * 这类地址通常带会话 token，不要当作可持久复用的网络歌曲。
    */
   url?: string
+  /**
+   * 随歌曲携带的歌词（本地文件/WebDAV 刮削结果）。直链歌曲没有可取歌词的网络源，
+   * 播放器起播时直接用这三个字段 setLyric，不再发起适配器搜索。
+   */
+  lyricText?: string
+  lyricTranslation?: string
+  lyricYrc?: string
 }
 
 /** MV 详情：元数据 + 各清晰度直链（key 为档位字符串，如 '240' | '480' | '720' | '1080'，因 MV 而异） */

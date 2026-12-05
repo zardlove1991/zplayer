@@ -20,6 +20,18 @@ const musicPlayerMock = vi.hoisted(() => ({
 }))
 vi.mock('@/composables/useMusicPlayer', () => ({ useMusicPlayer: () => musicPlayerMock }))
 
+// 音乐刮削在 composable 自己的单测里覆盖；这里只验证 LocalPlay 接线（卡片/列表/歌单字段）
+const davAudioMock = vi.hoisted(() => ({
+  infos: new Map<string, any>(),
+  requestAll: vi.fn(),
+  request: vi.fn(),
+  ready: vi.fn(async () => undefined),
+  markImageFailed: vi.fn(),
+  reset: vi.fn(),
+  clearCache: vi.fn(),
+}))
+vi.mock('@/composables/useDavAudioMeta', () => ({ useDavAudioMeta: () => davAudioMock }))
+
 // 播放舞台整体打桩：DPlayer/hls.js 生命周期由 LocalPlayerStage 自己的单测覆盖，
 // 这里只验证父组件传的 URL / 类型 / 续播与错误文案接线。
 const StageStub = defineComponent({
@@ -37,6 +49,10 @@ const { default: LocalPlay } = await import('./LocalPlay.vue')
 // LocalPlay 会读 useSettingStore().tmdbApiKey，每个用例都需要 active Pinia
 beforeEach(() => {
   setActivePinia(createPinia())
+  davAudioMock.infos.clear()
+  davAudioMock.requestAll.mockClear()
+  davAudioMock.ready.mockClear()
+  davAudioMock.markImageFailed.mockClear()
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -333,6 +349,43 @@ describe('LocalPlay WebDAV 账号表单', () => {
     expect(list).toHaveLength(1)
     // 音乐不再占用视频舞台
     expect(wrapper.findComponent(StageStub).exists()).toBe(false)
+  })
+
+  it('刮削结果进入音乐卡片与播放歌单（封面/歌手/时长/歌词）', async () => {
+    musicPlayerMock.playSong.mockClear()
+    const xml = `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">
+    <D:response><D:href>/dav/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>
+    <D:response><D:href>/dav/song.mp3</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>9</D:getcontentlength></D:prop></D:propstat></D:response>
+  </D:multistatus>`
+    fake.legacy.respond('zplayer:webdav-media:register', () => ({ ok: true, accId: 'acc1', port: 1234, token: 'tok' }))
+    fake.legacy.respond('zplayer:fetch', () => ({ statusCode: 207, data: xml }))
+    vi.stubGlobal('IntersectionObserver', undefined)
+    davAudioMock.infos.set('/song.mp3', {
+      state: 'ready', title: '多年后', artist: '曾沛慈', album: '专辑', duration: 245,
+      coverUrl: 'http://cover.example/song.jpg', coverKind: 'embedded',
+      lyricText: '[00:00.00]刮到的歌词',
+    })
+
+    const wrapper = mountPage()
+    await fillDavForm(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    const card = wrapper.find('.dav-card--audio')
+    expect(card.text()).toContain('多年后')
+    expect(card.text()).toContain('曾沛慈')
+    expect(card.text()).toContain('4:05')
+    expect(card.find('img').attributes('src')).toBe('http://cover.example/song.jpg')
+
+    await card.trigger('click')
+    await flushPromises()
+    const [song] = musicPlayerMock.playSong.mock.calls[0] as any[]
+    expect(song.title).toBe('多年后')
+    expect(song.artist).toBe('曾沛慈')
+    expect(song.album).toBe('专辑')
+    expect(song.cover).toBe('http://cover.example/song.jpg')
+    expect(song.duration).toBe(245)
+    expect(song.lyricText).toBe('[00:00.00]刮到的歌词')
   })
 
   it('默认海报墙：视频渲染为卡片，切换列表后仍是行', async () => {

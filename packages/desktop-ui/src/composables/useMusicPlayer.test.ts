@@ -380,6 +380,25 @@ describe('useMusicPlayer 门面（睡眠定时器 / pauseForTts / stopForSleep /
     expect(fetchLyricsWithFallback).not.toHaveBeenCalled()
   })
 
+  it('playSong：直链歌曲带刮削歌词时直接 setLyric，仍不发起适配器搜索', async () => {
+    const p = useMusicPlayer()
+    vi.mocked(musicStoreMock.setLyric).mockClear()
+    vi.mocked(fetchLyricsWithFallback).mockClear()
+    const song: any = {
+      ...makeSong(),
+      id: 'dav:acc1:/song.flac',
+      source: 'webdav',
+      url: 'http://127.0.0.1:1234/dav?token=t&path=%2Fsong.flac',
+      lyricText: '[00:00.00]刮到的歌词',
+      lyricTranslation: '翻译',
+    }
+
+    await p.playSong(song, [song])
+
+    expect(musicStoreMock.setLyric).toHaveBeenCalledWith('[00:00.00]刮到的歌词', '翻译', undefined)
+    expect(fetchLyricsWithFallback).not.toHaveBeenCalled()
+  })
+
   it('nudgeVolume 外部音量走 user 因子（musicStore.volume）——引擎空间直写塌缩回归锁', () => {
     useMusicPlayer()
     musicStoreMock.volume = 0.8

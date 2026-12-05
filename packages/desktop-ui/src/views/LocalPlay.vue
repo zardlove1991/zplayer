@@ -43,6 +43,7 @@ import {
   type DavProbeCacheEntry,
 } from '@/utils/dav-content-probe'
 import { useDavMediaWall } from '@/composables/useDavMediaWall'
+import { useDavAudioMeta } from '@/composables/useDavAudioMeta'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { pickSidecarImage } from '@/utils/dav-media'
 import DavMediaCard from '@/components/dav/DavMediaCard.vue'
@@ -414,6 +415,30 @@ const davWall = useDavMediaWall({
   cacheKeyOf: href => `${davActive.value?.accId || ''}:${href}`,
 })
 
+/** WebDAV 音乐刮削：标签 → 同名 .lrc → 在线封面/歌词；与媒体墙共用代理与缓存口径 */
+const davAudio = useDavAudioMeta({
+  proxyUrl: (fullPath) => {
+    const acc = davActive.value
+    return acc ? davProxyUrl(acc, fullPath) : fullPath
+  },
+  cacheKeyOf: href => `${davActive.value?.accId || ''}:${href}`,
+})
+
+function davFolderName(path: string): string {
+  return path.replace(/^\/+|\/+$/g, '').split('/').pop() || ''
+}
+
+function davAudioCtx() {
+  return {
+    folderName: davFolderName(davPath.value),
+    accountName: davActive.value?.name || davActive.value?.url || 'WebDAV',
+  }
+}
+
+function requestDavAudio(entry: WebDAVDirEntry) {
+  davAudio.request(entry, davEntries.value, davAudioCtx())
+}
+
 /** 账号状态：已连接 / 认证失败 / 凭据未保存（降级路径丢密码，需重填）/ 待连接 */
 function davStatusOf(acc: DavAccount | null): { text: string, dot: string } {
   if (!acc) return { text: '未选择', dot: 'off' }
@@ -446,27 +471,33 @@ function davAudioId(acc: DavAccount, entry: WebDAVDirEntry): string {
 function davAudioSong(acc: DavAccount, entry: WebDAVDirEntry): MusicSong {
   const full = entry.href.replace(/\/+$/, '')
   const coverEntry = pickSidecarImage(entry.name, davEntries.value)
-  const folderName = davPath.value.replace(/^\/+|\/+$/g, '').split('/').pop() || ''
+  const info = davAudio.infos.get(entry.href)
   return {
     id: davAudioId(acc, entry),
-    title: entry.name.replace(/\.[^.]+$/, ''),
-    artist: folderName || 'WebDAV',
-    album: acc.name || acc.url,
-    cover: coverEntry ? davProxyUrl(acc, coverEntry.href.replace(/\/+$/, '')) : '',
-    duration: 0,
+    title: info?.title || entry.name.replace(/\.[^.]+$/, ''),
+    artist: info?.artist || davFolderName(davPath.value) || 'WebDAV',
+    album: info?.album || acc.name || acc.url,
+    cover: info?.coverUrl || (coverEntry ? davProxyUrl(acc, coverEntry.href.replace(/\/+$/, '')) : ''),
+    duration: info?.duration || 0,
     source: 'webdav',
     url: davProxyUrl(acc, full),
+    lyricText: info?.lyricText,
+    lyricTranslation: info?.lyricTranslation,
+    lyricYrc: info?.lyricYrc,
   }
 }
 
 /** 点音频卡片：用全局音乐播放器播放当前目录的整张曲目列表，底栏接管进度/切歌。 */
-function playDavAudio(entry: WebDAVDirEntry) {
+async function playDavAudio(entry: WebDAVDirEntry) {
   const acc = davActive.value
   if (!acc) return
   if (!acc.port) {
     davHint.value = 'WebDAV 播放需要桌面流服务，此版本暂未开放'
     return
   }
+  // 刮削还没结束就点击时最多等一小会儿；超时照常起播，播放不被网络阻塞
+  await davAudio.ready(entry, 1200)
+  if (davActive.value !== acc) return
   flushResume()
   stageVideo = null
   current.value = null
@@ -602,6 +633,7 @@ async function submitDavAccount() {
     davProbeGen++
     const probeGen = davProbeGen
     davWall.reset()
+    davAudio.reset()
     davHiddenDirs.value = new Set()
     davEntries.value = entries
     davPath.value = '/'
@@ -696,6 +728,7 @@ async function browseDav(path: string, opts: { forceProbe?: boolean } = {}) {
   davProbeGen++
   const probeGen = davProbeGen
   davWall.reset()
+  davAudio.reset()
   davHiddenDirs.value = new Set()
   davLoading.value = true
   davHint.value = ''
@@ -719,6 +752,12 @@ async function browseDav(path: string, opts: { forceProbe?: boolean } = {}) {
     const config: WebDAVConfig = { url: acc.url, username: acc.username, password: acc.password, remotePath }
     const entries = await listWebDAVDir(config)
     davEntries.value = entries
+    // 音乐富化在列目录后启动：卡片先出文件名，标签/sidecar/在线结果随后逐张回填
+    davAudio.requestAll(
+      entries.filter(e => !e.isDir && WEBDAV_AUDIO_EXTENSIONS.has(davExtOf(e.name))),
+      entries,
+      davAudioCtx(),
+    )
     acc.connected = true
     acc.authFailed = false
     startDavProbe(acc, entries, config, probeGen, opts.forceProbe === true)
@@ -792,6 +831,7 @@ watch(tab, (t) => {
     // 离开 WebDAV：作废进行中的探测与取图，迟到结果不再回填
     davProbeGen++
     davWall.reset()
+    davAudio.reset()
     davSeriesOpen.value = null
     return
   }
@@ -807,7 +847,7 @@ function davUp() {
 function playDav(entry: WebDAVDirEntry) {
   // 音乐走全局音乐播放器，视频/其它才进播放舞台
   if (WEBDAV_AUDIO_EXTENSIONS.has(davExtOf(entry.name))) {
-    playDavAudio(entry)
+    void playDavAudio(entry)
     return
   }
   const acc = davActive.value
@@ -1248,7 +1288,10 @@ onUnmounted(() => {
               :key="`a-${e.href}`"
               :entry="e"
               kind="audio"
+              :audio-info="davAudio.infos.get(e.href)"
               :active="isDavEntryActive(e)"
+              @request="requestDavAudio(e)"
+              @image-error="davAudio.markImageFailed(e.href)"
               @open="playDav(e)"
             />
           </div>
@@ -1290,11 +1333,20 @@ onUnmounted(() => {
               @click="playDav(e)"
             >
               <span class="lp-thumb lp-thumb--audio">
-                <component :is="MusicalNotesOutline" class="lp-thumb-icon" />
+                <img
+                  v-if="davAudio.infos.get(e.href)?.coverUrl"
+                  class="lp-thumb-img"
+                  :src="davAudio.infos.get(e.href)?.coverUrl"
+                  alt=""
+                  @error="davAudio.markImageFailed(e.href)"
+                >
+                <component v-else :is="MusicalNotesOutline" class="lp-thumb-icon" />
               </span>
               <span class="lp-row-info">
-                <span class="lp-row-name" :title="e.name">{{ e.name }}</span>
-                <span class="lp-row-meta">{{ fmtSize(e.size ?? 0) }} · {{ fileExt(e.name) }}</span>
+                <span class="lp-row-name" :title="davAudio.infos.get(e.href)?.title || e.name">{{ davAudio.infos.get(e.href)?.title || e.name }}</span>
+                <span class="lp-row-meta">
+                  {{ [davAudio.infos.get(e.href)?.artist, fmtSize(e.size ?? 0), fileExt(e.name)].filter(Boolean).join(' · ') }}
+                </span>
               </span>
             </button>
           </div>
@@ -1632,6 +1684,7 @@ onUnmounted(() => {
 .lp-thumb--folder { width: 38px; }
 .lp-thumb--audio { color: var(--accent-text); }
 .lp-thumb-icon { width: 16px; height: 16px; }
+.lp-thumb-img { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; }
 .lp-row-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .lp-row-name {
   font-size: 12px;

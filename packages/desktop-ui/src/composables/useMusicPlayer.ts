@@ -363,13 +363,17 @@ function createPlayer() {
     }
 
     // 5. 歌词：实际播放源优先，取不到时自动跨源搜索同名歌的歌词。
-    //    直链歌曲没有可检索的音乐源，跳过（否则会对 'webdav' 发一堆无意义的搜索请求）。
+    //    直链歌曲（本地/WebDAV）没有可检索的音乐源，不发起搜索；但刮削过的本地文件
+    //    会把歌词随 MusicSong 带过来，起播时直接灌进 store（切歌也跟着走）。
     if (!isDirectUrl) {
       fetchLyricsWithFallback(lyricSong)
         .then((lyric) => {
           if (requestId === playbackRequestSeq) musicStore.setLyric(lyric.rawLrc, lyric.translation, lyric.yrc)
         })
         .catch(() => {})
+    }
+    else if (song.lyricText || song.lyricYrc) {
+      musicStore.setLyric(song.lyricText || '', song.lyricTranslation, song.lyricYrc)
     }
   }
 
