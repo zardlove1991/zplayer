@@ -2,6 +2,7 @@
 import type { WallMediaInfo } from '@/composables/useDavMediaWall'
 import type { DavAudioInfo } from '@/composables/useDavAudioMeta'
 import type { DavFolderCoverInfo } from '@/composables/useDavFolderCover'
+import type { DavImageThumb } from '@/composables/useDavImageThumbs'
 import type { WebDAVDirEntry } from '@/utils/webdav'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
@@ -9,8 +10,10 @@ const props = withDefaults(defineProps<{
   entry: WebDAVDirEntry
   kind: 'dir' | 'video' | 'audio' | 'image'
   info?: WallMediaInfo
-  /** 图片卡：直出的图片地址（走本机 /dav 代理），不需要取图管线 */
+  /** 图片卡：原图地址（走本机 /dav 代理），缩略图失败时兜底 */
   imageSrc?: string
+  /** 图片卡缩略图（降采样 + 缓存）；不传则直接用 imageSrc */
+  thumb?: DavImageThumb
   /** 音频刮削结果：封面/歌手/时长（标签 → sidecar → 在线） */
   audioInfo?: DavAudioInfo
   /** 文件夹封面：按目录名（歌手名）搜到的歌手头像 */
@@ -98,7 +101,7 @@ const titleAttr = computed(() => (isSeries.value ? `${titleText.value}（${props
 const hasImage = computed(() => {
   if (props.kind === 'video') return !!props.info?.imageUrl
   if (props.kind === 'audio') return !!props.audioInfo?.coverUrl
-  if (props.kind === 'image') return !!props.imageSrc && !srcFailed.value
+  if (props.kind === 'image') return !!imageUrl.value && !srcFailed.value
   return !!props.folderCover?.url
 })
 /** 仍在取图管线里（未入队 / pending）：显示骨架，而不是「无封面」图标。 */
@@ -106,7 +109,8 @@ const showSkeleton = computed(() => {
   if (hasImage.value) return false
   if (props.kind === 'video') return props.info?.state !== 'icon'
   if (props.kind === 'audio') return props.audioInfo?.state === 'pending'
-  if (props.kind === 'image') return false
+  // 图片卡：还没进视口（未请求）/ 缩略图生成中，都显示骨架
+  if (props.kind === 'image') return !srcFailed.value
   return props.folderCover?.state === 'pending'
 })
 /** sidecar 是用户自己的图（比例未知）：模糊背景 + 完整前景，绝不裁切内容。 */
@@ -114,23 +118,36 @@ const isSidecar = computed(() => props.info?.imageKind === 'sidecar' || props.au
 const imageUrl = computed(() => {
   if (props.kind === 'video') return props.info?.imageUrl || ''
   if (props.kind === 'audio') return props.audioInfo?.coverUrl || ''
-  if (props.kind === 'image') return props.imageSrc || ''
+  if (props.kind === 'image') {
+    // 缩略图优先；管线判失败（拉不到/超大）时回退原图
+    if (!props.thumb) return props.imageSrc || ''
+    if (props.thumb.url) return props.thumb.url
+    return props.thumb.state === 'failed' ? (props.imageSrc || '') : ''
+  }
   return props.folderCover?.url || ''
 })
 /** 模糊底图加载失败：去掉底图，只留前景（避免出现破图标） */
 const backdropFailed = ref(false)
 /** 图片卡地址加载失败：回退图标态（地址是死的，没有降级管线可走） */
 const srcFailed = ref(false)
-watch(() => props.imageSrc, () => { srcFailed.value = false })
+watch(() => [props.imageSrc, props.thumb?.url], () => { srcFailed.value = false })
 
 function onImageError() {
-  if (props.kind === 'image') srcFailed.value = true
+  if (props.kind === 'image') {
+    // 缩略图失败 → 让父组件标记失败，下一帧回退原图；原图也失败 → 图标态
+    if (props.thumb?.url) {
+      emit('image-error')
+      return
+    }
+    srcFailed.value = true
+    return
+  }
   emit('image-error')
 }
 
 onMounted(() => {
-  // 图片卡地址已知：没有取图管线可走
-  if (props.kind === 'image') return
+  // 图片卡：地址已知，但缩略图要进视口才生成（走同一条懒加载）
+  if (props.kind === 'image' && props.thumb?.url) return
   if (props.kind === 'dir' && props.folderCover?.url) return
   if (props.kind === 'video' && props.info?.imageUrl) return
   if (props.kind === 'audio' && props.audioInfo?.coverUrl) return

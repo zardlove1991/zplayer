@@ -38,34 +38,59 @@ describe('DavMediaCard', () => {
     expect(w.find('.dav-card--dir').exists()).toBe(true)
   })
 
-  it('图片卡：直接渲染 imageSrc，点击上报 open，不请求取图', async () => {
+  const imageEntry = { href: '/a.jpg', name: 'a.jpg', isDir: false, size: 2048 } as any
+
+  it('图片卡：缩略图就绪时直接渲染，不再请求', async () => {
     const w = mount(DavMediaCard, {
       props: {
-        entry: { href: '/a.jpg', name: 'a.jpg', isDir: false, size: 2048 } as any,
+        entry: imageEntry,
         kind: 'image',
         imageSrc: 'http://proxy/a.jpg',
+        thumb: { state: 'ready', url: 'blob:thumb' },
       },
     })
     expect(w.emitted('request')).toBeUndefined()
-    expect(w.find('img').attributes('src')).toBe('http://proxy/a.jpg')
+    expect(w.find('img').attributes('src')).toBe('blob:thumb')
     expect(w.find('.dav-card--square').exists()).toBe(true)
     await w.find('button').trigger('click')
     expect(w.emitted('open')).toHaveLength(1)
   })
 
-  it('图片加载失败 → 回退图标并上报 image-error', async () => {
+  it('图片卡：缩略图生成中显示骨架，并请求生成', () => {
+    vi.stubGlobal('IntersectionObserver', undefined)
+    const w = mount(DavMediaCard, {
+      props: { entry: imageEntry, kind: 'image', imageSrc: 'http://proxy/a.jpg', thumb: { state: 'pending' } },
+    })
+    expect(w.emitted('request')).toHaveLength(1)
+    expect(w.find('img').exists()).toBe(false)
+    expect(w.find('.dav-card-skeleton').exists()).toBe(true)
+  })
+
+  it('图片卡：缩略图失败回退原图；原图也失败 → 图标态', async () => {
     const w = mount(DavMediaCard, {
       props: {
-        entry: { href: '/a.jpg', name: 'a.jpg', isDir: false, size: 1024 } as any,
+        entry: imageEntry,
         kind: 'image',
         imageSrc: 'http://proxy/a.jpg',
+        thumb: { state: 'ready', url: 'blob:thumb' },
       },
     })
     await w.find('img').trigger('error')
+    // 缩略图失败只上报，由父组件把状态改成 failed 后回退原图
     expect(w.emitted('image-error')).toHaveLength(1)
-    // 地址加载失败后回退图标态，不留破图
+
+    await w.setProps({ thumb: { state: 'failed' } })
+    expect(w.find('img').attributes('src')).toBe('http://proxy/a.jpg')
+    await w.find('img').trigger('error')
     expect(w.find('img').exists()).toBe(false)
     expect(w.find('.dav-card-icon--image').exists()).toBe(true)
+  })
+
+  it('图片卡：不传 thumb 时直接用原图', () => {
+    const w = mount(DavMediaCard, {
+      props: { entry: imageEntry, kind: 'image', imageSrc: 'http://proxy/a.jpg' },
+    })
+    expect(w.find('img').attributes('src')).toBe('http://proxy/a.jpg')
   })
 
   it('文件夹有歌手头像时渲染封面，失败上报 image-error', async () => {

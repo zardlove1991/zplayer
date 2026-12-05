@@ -47,10 +47,12 @@ import {
 import { useDavMediaWall } from '@/composables/useDavMediaWall'
 import { useDavAudioMeta } from '@/composables/useDavAudioMeta'
 import { useDavFolderCover, type DavFolderCoverInfo } from '@/composables/useDavFolderCover'
+import { useDavImageThumbs } from '@/composables/useDavImageThumbs'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { pickSidecarImage } from '@/utils/dav-media'
 import DavMediaCard from '@/components/dav/DavMediaCard.vue'
 import DavImageViewer from '@/components/dav/DavImageViewer.vue'
+import DavThumbImg from '@/components/dav/DavThumbImg.vue'
 import DavEpisodePicker from '@/components/dav/DavEpisodePicker.vue'
 import { groupDavVideos, sortDavEntries, type DavSeries } from '@/utils/dav-group'
 import LocalPlayerStage from '@/components/local/LocalPlayerStage.vue'
@@ -433,6 +435,15 @@ const davAudio = useDavAudioMeta({
   cacheKeyOf: href => `${davActive.value?.accId || ''}:${href}`,
 })
 
+/** 图片缩略图：进视口才拉字节 → 降采样 → 会话内缓存（切回来不再重下原图） */
+const davThumbs = useDavImageThumbs({
+  proxyUrl: (fullPath) => {
+    const acc = davActive.value
+    return acc ? davProxyUrl(acc, fullPath) : fullPath
+  },
+  cacheKeyOf: href => `${davActive.value?.accId || ''}:${href}`,
+})
+
 /** 文件夹封面：目录名即歌手名，按名字联网搜歌手头像；不进目录、不额外 PROPFIND */
 const davFolderCover = useDavFolderCover({
   cacheKeyOf: href => `${davActive.value?.accId || ''}:${href}`,
@@ -696,6 +707,7 @@ async function submitDavAccount() {
     davWall.reset()
     davAudio.reset()
     davFolderCover.reset()
+    davThumbs.reset()
     davHiddenDirs.value = new Set()
     davDirKinds.value = new Map()
     davEntries.value = entries
@@ -813,6 +825,7 @@ async function browseDav(path: string, opts: { forceProbe?: boolean } = {}) {
   davWall.reset()
   davAudio.reset()
   davFolderCover.reset()
+  davThumbs.reset()
   davHiddenDirs.value = new Set()
   davDirKinds.value = new Map()
   davLoading.value = true
@@ -918,6 +931,7 @@ watch(tab, (t) => {
     davWall.reset()
     davAudio.reset()
     davFolderCover.reset()
+    davThumbs.reset()
     davDirKinds.value = new Map()
     davSeriesOpen.value = null
     return
@@ -1395,6 +1409,9 @@ onUnmounted(() => {
               :entry="e"
               kind="image"
               :image-src="davImageUrl(e)"
+              :thumb="davThumbs.thumbs.get(e.href)"
+              @request="davThumbs.request(e.href, e.size ?? 0)"
+              @image-error="davThumbs.markFailed(e.href)"
               @open="openDavImage(e)"
             />
           </div>
@@ -1466,7 +1483,11 @@ onUnmounted(() => {
               @click="openDavImage(e)"
             >
               <span class="lp-thumb">
-                <img class="lp-thumb-img" :src="davImageUrl(e)" alt="" loading="lazy">
+                <DavThumbImg
+                  :src="davImageUrl(e)"
+                  :thumb="davThumbs.thumbs.get(e.href)"
+                  @request="davThumbs.request(e.href, e.size ?? 0)"
+                />
               </span>
               <span class="lp-row-info">
                 <span class="lp-row-name" :title="e.name">{{ e.name }}</span>
