@@ -300,12 +300,24 @@ fn serve_local(
     let _ = token;
 }
 
+/// 缓存策略：图片给 1h 新鲜期 + 必须重验证（配 ETag，重验证只回 304 不带体）；
+/// 媒体流一律不缓存 —— Range 分片复用容易出问题，且视频体积大没必要落盘。
+fn dav_cache_control(content_type: &str) -> &'static str {
+    if content_type.trim_start().to_ascii_lowercase().starts_with("image/") {
+        "private, max-age=3600, must-revalidate"
+    } else {
+        "private, no-store"
+    }
+}
+
 fn serve_dav(
     stream: &mut TcpStream,
     token: &str,
     acc_id: &str,
     rel_path: &str,
     range: Option<&str>,
+    if_none_match: Option<&str>,
+    if_modified_since: Option<&str>,
     head: bool,
 ) {
     if rel_path.is_empty()
@@ -335,6 +347,14 @@ fn serve_dav(
             .timeout(std::time::Duration::from_secs(60));
         if let Some(range) = range {
             builder = builder.header("Range", range);
+        } else {
+            // 条件请求透传：让上游判定 304，命中时整份字节都不用回
+            if let Some(v) = if_none_match {
+                builder = builder.header("If-None-Match", v);
+            }
+            if let Some(v) = if_modified_since {
+                builder = builder.header("If-Modified-Since", v);
+            }
         }
         builder.send().await
     });
@@ -362,12 +382,43 @@ fn serve_dav(
         .get(reqwest::header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
+    let etag = response
+        .headers()
+        .get(reqwest::header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let last_modified = response
+        .headers()
+        .get(reqwest::header::LAST_MODIFIED)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
     let mut headers: Vec<(&str, String)> = vec![
-        ("Content-Type", content_type),
+        ("Content-Type", content_type.clone()),
         ("Accept-Ranges", "bytes".into()),
         // 抽帧要在 canvas 读像素；仅 127.0.0.1 + token + 路径前缀校验，风险受控
         ("Access-Control-Allow-Origin", "*".into()),
+        ("Cache-Control", dav_cache_control(&content_type).into()),
     ];
+    // 校验器原样回传：浏览器据此发 If-None-Match，重验证只回 304
+    if let Some(v) = etag {
+        headers.push(("ETag", v));
+    }
+    if let Some(v) = last_modified {
+        headers.push(("Last-Modified", v));
+    }
+    if status == 304 {
+        // 上游判定未变更：只回 304 头，不带体
+        let header_refs: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let mut out = format!("HTTP/1.1 304 Not Modified\r\n");
+        for (k, v) in &header_refs {
+            out.push_str(&format!("{k}: {v}\r\n"));
+        }
+        out.push_str("Content-Length: 0\r\nConnection: close\r\n\r\n");
+        let _ = stream.write_all(out.as_bytes());
+        let _ = stream.flush();
+        let _ = token;
+        return;
+    }
     if let Some(v) = content_range {
         headers.push(("Content-Range", v));
     }
@@ -429,6 +480,8 @@ fn handle_connection(mut stream: TcpStream, local: bool) {
             &q(&url, "acc"),
             &q(&url, "path"),
             range,
+            req.headers.get("if-none-match").map(String::as_str),
+            req.headers.get("if-modified-since").map(String::as_str),
             head,
         );
     } else {
@@ -596,7 +649,15 @@ pub fn webdav_media_remove(acc_id: String) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_range;
+    use super::{dav_cache_control, parse_range};
+
+    #[test]
+    fn cache_control_only_caches_images() {
+        assert_eq!(dav_cache_control("image/jpeg"), "private, max-age=3600, must-revalidate");
+        assert_eq!(dav_cache_control("IMAGE/PNG"), "private, max-age=3600, must-revalidate");
+        assert_eq!(dav_cache_control("video/mp4"), "private, no-store");
+        assert_eq!(dav_cache_control("application/octet-stream"), "private, no-store");
+    }
 
     #[test]
     fn range_parses_start_end_suffix_and_open_ended() {

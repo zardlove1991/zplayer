@@ -22,6 +22,14 @@ const ensureGuard = createPendingEnsure()
 /** accId → { baseUrl, auth }（auth 为 Basic 凭据字符串） */
 const accounts = new Map()
 
+/**
+ * 缓存策略：图片给 1h 新鲜期 + 必须重验证（配 ETag，重验证只回 304 不带体）；
+ * 媒体流一律不缓存 —— Range 分片复用容易出问题，且视频体积大没必要落盘。
+ */
+export function davCacheControl(contentType) {
+  return /^image\//i.test(String(contentType || '')) ? 'private, max-age=3600, must-revalidate' : 'private, no-store'
+}
+
 function handleRequest(req, res) {
   const url = new URL(req.url || '/', 'http://127.0.0.1')
   const json = (code, obj) => {
@@ -44,13 +52,30 @@ function handleRequest(req, res) {
   const headers = { Authorization: `Basic ${acc.auth}` }
   const range = String(req.headers.range || '')
   if (range) headers.Range = range
+  else {
+    // 条件请求透传：让上游判定 304，命中时整份字节都不用回（缩略图/预览重看走这条路）
+    if (req.headers['if-none-match']) headers['If-None-Match'] = req.headers['if-none-match']
+    if (req.headers['if-modified-since']) headers['If-Modified-Since'] = req.headers['if-modified-since']
+  }
 
   const upstream = http.request(upstreamUrl, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers }, (up) => {
+    const contentType = up.headers['content-type'] || 'application/octet-stream'
     const respHeaders = {
-      'Content-Type': up.headers['content-type'] || 'application/octet-stream',
+      'Content-Type': contentType,
       'Accept-Ranges': up.headers['accept-ranges'] || 'bytes',
       // 抽帧要在 canvas 读像素；仅 127.0.0.1 + token + 路径前缀校验，风险受控
       'Access-Control-Allow-Origin': '*',
+      'Cache-Control': davCacheControl(contentType),
+    }
+    // 校验器原样回传：浏览器据此发 If-None-Match，重验证只回 304
+    if (up.headers.etag) respHeaders.ETag = up.headers.etag
+    if (up.headers['last-modified']) respHeaders['Last-Modified'] = up.headers['last-modified']
+    if (up.statusCode === 304) {
+      // 上游判定未变更：只回 304 头不带体（upstream 要排空，否则连接挂住）
+      res.writeHead(304, respHeaders)
+      res.end()
+      up.resume()
+      return
     }
     if (up.headers['content-length']) respHeaders['Content-Length'] = up.headers['content-length']
     if (up.headers['content-range']) respHeaders['Content-Range'] = up.headers['content-range']
