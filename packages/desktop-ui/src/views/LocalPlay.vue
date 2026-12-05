@@ -40,11 +40,12 @@ import {
   isProbeCacheFresh,
   readProbeCache,
   saveProbeCache,
+  type DavDirKind,
   type DavProbeCacheEntry,
 } from '@/utils/dav-content-probe'
 import { useDavMediaWall } from '@/composables/useDavMediaWall'
 import { useDavAudioMeta } from '@/composables/useDavAudioMeta'
-import { useDavFolderCover } from '@/composables/useDavFolderCover'
+import { useDavFolderCover, type DavFolderCoverInfo } from '@/composables/useDavFolderCover'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { pickSidecarImage } from '@/utils/dav-media'
 import DavMediaCard from '@/components/dav/DavMediaCard.vue'
@@ -390,6 +391,8 @@ watch(davShowEmpty, (show) => {
 })
 /** 已确认无视频的目录 href；必须整体换新 Set 才能触发 ref 更新 */
 const davHiddenDirs = ref(new Set<string>())
+/** 目录内容类型：视频目录封面走 TMDB 海报，音乐目录走歌手头像 */
+const davDirKinds = ref(new Map<string, DavDirKind>())
 
 const davVisibleDirEntries = computed(() => {
   if (davShowEmpty.value || !davHiddenDirs.value.size) return davDirEntries.value
@@ -443,6 +446,35 @@ function davAudioCtx() {
 
 function requestDavAudio(entry: WebDAVDirEntry) {
   davAudio.request(entry, davEntries.value, davAudioCtx())
+}
+
+/** 视频/混合目录走 TMDB 海报，其余（含未探明）走歌手头像 */
+function isVideoDir(entry: WebDAVDirEntry): boolean {
+  const kind = davDirKinds.value.get(entry.href)
+  return kind === 'video' || kind === 'mixed'
+}
+
+/** 把两条管线的状态归一成卡片要的封面信息 */
+function folderCoverOf(entry: WebDAVDirEntry): DavFolderCoverInfo | undefined {
+  if (!isVideoDir(entry)) return davFolderCover.covers.get(entry.href)
+  const info = davWall.infos.get(entry.href)
+  if (!info) return undefined
+  return {
+    state: info.state === 'ready' ? 'ready' : info.state === 'pending' ? 'pending' : 'none',
+    url: info.imageUrl,
+  }
+}
+
+function requestDavFolderCovers(entries: WebDAVDirEntry[]) {
+  const videoDirs = entries.filter(e => e.isDir && isVideoDir(e))
+  const audioDirs = entries.filter(e => e.isDir && !isVideoDir(e))
+  davWall.requestFolders(videoDirs, entries)
+  davFolderCover.requestAll(audioDirs)
+}
+
+function onDavFolderImageError(entry: WebDAVDirEntry) {
+  if (isVideoDir(entry)) davWall.markImageFailed(entry.href)
+  else davFolderCover.markFailed(entry.href)
 }
 
 /** 账号状态：已连接 / 认证失败 / 凭据未保存（降级路径丢密码，需重填）/ 待连接 */
@@ -642,8 +674,8 @@ async function submitDavAccount() {
     davAudio.reset()
     davFolderCover.reset()
     davHiddenDirs.value = new Set()
+    davDirKinds.value = new Map()
     davEntries.value = entries
-    davFolderCover.requestAll(entries)
     davPath.value = '/'
     closeDavForm()
     startDavProbe(acc, entries, { url: acc.url, username: acc.username, password: acc.password, remotePath: '/' }, probeGen, false)
@@ -675,7 +707,6 @@ function startDavProbe(
   probeGen: number,
   force: boolean,
 ) {
-  if (davShowEmpty.value) return
   const dirs = entries.filter(e => e.isDir)
   if (!dirs.length) return
 
@@ -696,36 +727,57 @@ function startDavProbe(
 
   const cached = readProbeCache(acc.accId)
   const hidden = new Set(davHiddenDirs.value)
+  const kinds = new Map(davDirKinds.value)
+  const cachedDirs: WebDAVDirEntry[] = []
   const pending: string[] = []
   for (const dir of dirs) {
     const hit = cached[dir.href]
     if (hit && isProbeCacheFresh(hit)) {
       if (hit.has === false) hidden.add(dir.href)
+      else hidden.delete(dir.href)
+      if (hit.kind) kinds.set(dir.href, hit.kind)
+      cachedDirs.push(dir)
       continue
     }
     pending.push(dir.href)
   }
   davHiddenDirs.value = hidden
+  davDirKinds.value = kinds
+  // 缓存命中的目录类型已知：立刻按类型取封面（视频→TMDB，音乐→歌手头像）
+  requestDavFolderCovers(cachedDirs)
   if (!pending.length) return
 
+  const inFlightKinds = new Map<string, DavDirKind>()
   const probe = createVideoProbe({
     list: path => listWebDAVDir({ ...config, remotePath: path }),
     isCancelled: () => probeGen !== davProbeGen,
+    onKind: (root, kind) => { inFlightKinds.set(root, kind) },
   })
+  const pendingEntries = dirs.filter(e => pending.includes(e.href))
   void probe.probe(pending).then((result) => {
     if (probeGen !== davProbeGen) return
     const nextHidden = new Set(davHiddenDirs.value)
+    const nextKinds = new Map(davDirKinds.value)
     const nextCache = { ...readProbeCache(acc.accId) }
     const at = Date.now()
     for (const [path, state] of result) {
       if (state === 'none') nextHidden.add(path)
       else nextHidden.delete(path)
+      const kind = inFlightKinds.get(path)
+      if (kind) nextKinds.set(path, kind)
+      else nextKinds.delete(path)
       const has: boolean | null = state === 'has' ? true : state === 'none' ? false : null
-      nextCache[path] = { has, at }
+      nextCache[path] = { has, kind, at }
     }
     davHiddenDirs.value = nextHidden
+    davDirKinds.value = nextKinds
     saveProbeCache(acc.accId, nextCache)
-  }).catch(() => { /* 探测失败一律保留展示 */ })
+    // 探测结果出来才知道目录类型，这时再按类型取封面
+    requestDavFolderCovers(pendingEntries)
+  }).catch(() => {
+    // 探测失败：类型未知，按歌手头像兜底（仍保留展示）
+    if (probeGen === davProbeGen) requestDavFolderCovers(pendingEntries)
+  })
 }
 
 async function browseDav(path: string, opts: { forceProbe?: boolean } = {}) {
@@ -739,6 +791,7 @@ async function browseDav(path: string, opts: { forceProbe?: boolean } = {}) {
   davAudio.reset()
   davFolderCover.reset()
   davHiddenDirs.value = new Set()
+  davDirKinds.value = new Map()
   davLoading.value = true
   davHint.value = ''
   try {
@@ -767,8 +820,6 @@ async function browseDav(path: string, opts: { forceProbe?: boolean } = {}) {
       entries,
       davAudioCtx(),
     )
-    // 文件夹封面在列目录后启动：卡片先出文件夹图标，歌手头像随后逐张回填
-    davFolderCover.requestAll(entries)
     acc.connected = true
     acc.authFailed = false
     startDavProbe(acc, entries, config, probeGen, opts.forceProbe === true)
@@ -844,6 +895,7 @@ watch(tab, (t) => {
     davWall.reset()
     davAudio.reset()
     davFolderCover.reset()
+    davDirKinds.value = new Map()
     davSeriesOpen.value = null
     return
   }
@@ -1279,9 +1331,9 @@ onUnmounted(() => {
               :key="`d-${e.href}`"
               :entry="e"
               kind="dir"
-              :folder-cover="davFolderCover.covers.get(e.href)"
-              @request="davFolderCover.request(e.href, e.name)"
-              @image-error="davFolderCover.markFailed(e.href)"
+              :folder-cover="folderCoverOf(e)"
+              @request="isVideoDir(e) ? davWall.requestFolder(e, davEntries) : davFolderCover.request(e.href, e.name)"
+              @image-error="onDavFolderImageError(e)"
               @open="browseDav(e.href)"
             />
             <DavMediaCard
@@ -1315,11 +1367,11 @@ onUnmounted(() => {
             <button v-for="e in davFilteredDirs" :key="e.href" class="lp-row" @click="browseDav(e.href)">
               <span class="lp-thumb lp-thumb--folder">
                 <img
-                  v-if="davFolderCover.covers.get(e.href)?.url"
+                  v-if="folderCoverOf(e)?.url"
                   class="lp-thumb-img"
-                  :src="davFolderCover.covers.get(e.href)?.url"
+                  :src="folderCoverOf(e)?.url"
                   alt=""
-                  @error="davFolderCover.markFailed(e.href)"
+                  @error="onDavFolderImageError(e)"
                 >
                 <component v-else :is="FolderOutline" class="lp-thumb-icon" />
               </span>

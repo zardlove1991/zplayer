@@ -27,6 +27,37 @@ describe('useDavMediaWall', () => {
     expect(wall.infos.get('/A.mp4')).toMatchObject({ imageUrl: 'https://image.tmdb.org/t/p/w342/x.jpg', year: '2014', vote: 8.7 })
   })
 
+  it('目录封面：TMDB 无结果直接图标，不抽帧', async () => {
+    const folder = { href: '/剑来/', name: '剑来', isDir: true } as any
+    const extractFrame = vi.fn(async () => 'data:image/jpeg;base64,xx')
+    const wall = useDavMediaWall({
+      proxyUrl: p => `proxy:${p}`,
+      getApiKey: () => 'k',
+      tmdb: async () => null,
+      extractFrame,
+    })
+    wall.requestFolder(folder, [])
+    await flush()
+    expect(wall.infos.get(folder.href)?.state).toBe('icon')
+    expect(extractFrame).not.toHaveBeenCalled()
+  })
+
+  it('目录封面命中 TMDB：海报可用', async () => {
+    const folder = { href: '/剑来/', name: '剑来', isDir: true } as any
+    const wall = useDavMediaWall({
+      proxyUrl: p => `proxy:${p}`,
+      getApiKey: () => 'k',
+      tmdb: async () => ({ posterUrl: 'https://image.tmdb.org/t/p/w185/anime.jpg' }),
+    })
+    wall.requestFolders([folder], [])
+    await flush()
+    expect(wall.infos.get(folder.href)).toMatchObject({
+      state: 'ready',
+      imageKind: 'poster',
+      imageUrl: 'https://image.tmdb.org/t/p/w342/anime.jpg',
+    })
+  })
+
   it('TMDB 无结果 → 抽帧', async () => {
     const wall = useDavMediaWall({
       proxyUrl: p => `proxy:${p}`,

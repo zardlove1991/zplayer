@@ -43,6 +43,8 @@ interface MediaMeta {
   video: WebDAVDirEntry
   title: string
   year?: string
+  /** 目录封面：只走 sidecar → TMDB，失败直接图标，不抽帧（目录不是视频文件） */
+  folder?: boolean
 }
 
 interface CacheEntry {
@@ -53,6 +55,8 @@ interface CacheEntry {
 export function useDavMediaWall(deps: MediaWallDeps): {
   infos: Map<string, WallMediaInfo>
   request: (video: WebDAVDirEntry, siblings: WebDAVDirEntry[]) => void
+  requestFolder: (entry: WebDAVDirEntry, siblings: WebDAVDirEntry[]) => void
+  requestFolders: (entries: WebDAVDirEntry[], siblings: WebDAVDirEntry[]) => void
   markImageFailed: (href: string) => void
   reset: () => void
   clearCache: () => void
@@ -114,6 +118,10 @@ export function useDavMediaWall(deps: MediaWallDeps): {
   const enqueueFrameOrIcon = (href: string) => {
     const item = meta.get(href)
     if (!item) return
+    if (item.folder) {
+      icon(href)
+      return
+    }
     if (isThumbableVideo(item.video.name)) {
       if (!frameQueue.includes(href)) frameQueue.push(href)
       pumpFrame()
@@ -210,12 +218,12 @@ export function useDavMediaWall(deps: MediaWallDeps): {
     }
   }
 
-  const request = (video: WebDAVDirEntry, siblings: WebDAVDirEntry[]) => {
+  const request = (video: WebDAVDirEntry, siblings: WebDAVDirEntry[], folder = false) => {
     const href = video.href
     if (infos.has(href)) return
 
     const parsed = parseMediaName(video.name)
-    meta.set(href, { video, title: parsed.title, year: parsed.year })
+    meta.set(href, { video, title: parsed.title, year: parsed.year, folder })
 
     // 命中跨目录缓存：直接复用结论，不再发请求 / 不再抽帧
     const hit = cacheGet(href)
@@ -280,5 +288,10 @@ export function useDavMediaWall(deps: MediaWallDeps): {
     cache.clear()
   }
 
-  return { infos, request, markImageFailed, reset, clearCache }
+  const requestFolder = (entry: WebDAVDirEntry, siblings: WebDAVDirEntry[]) => request(entry, siblings, true)
+  const requestFolders = (entries: WebDAVDirEntry[], siblings: WebDAVDirEntry[]) => {
+    for (const entry of entries) requestFolder(entry, siblings)
+  }
+
+  return { infos, request, requestFolder, requestFolders, markImageFailed, reset, clearCache }
 }

@@ -37,6 +37,24 @@ describe('createVideoProbe', () => {
     expect(r.get('/M')).toBe('has')
   })
 
+  it('回调内容类型：视频/音乐/混合/空（含递归子目录）', async () => {
+    const kinds: Record<string, string> = {}
+    const mixedTree: Record<string, any[]> = {
+      '/V': [file('movie.mkv')],
+      '/M': [file('song.flac')],
+      '/X': [file('song.mp3'), file('movie.mp4')],
+      '/E': [file('note.txt')],
+      '/D': [file('sub', true)],
+      '/D/sub': [file('deep.mkv')],
+    }
+    const probe = createVideoProbe({
+      list: async p => mixedTree[p] ?? [],
+      onKind: (root, kind) => { kinds[root] = kind },
+    })
+    await probe.probe(['/V', '/M', '/X', '/E', '/D'])
+    expect(kinds).toEqual({ '/V': 'video', '/M': 'audio', '/X': 'mixed', '/E': 'none', '/D': 'video' })
+  })
+
   it('触到深度上限 → unknown（不能误藏深目录）', async () => {
     const deep: Record<string, any[]> = {
       '/X': [file('Y', true)],

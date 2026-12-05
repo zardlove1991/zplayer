@@ -4,6 +4,8 @@
 import { WEBDAV_AUDIO_EXTENSIONS, WEBDAV_VIDEO_EXTENSIONS } from './webdav'
 
 export type DavVideoState = 'has' | 'none' | 'unknown'
+/** 目录内容类型：决定封面走 TMDB 海报还是音乐歌手头像 */
+export type DavDirKind = 'video' | 'audio' | 'mixed' | 'none' | 'unknown'
 
 export interface ProbeListEntry { href: string; name: string; isDir: boolean }
 
@@ -14,13 +16,15 @@ export interface VideoProbeOptions {
   totalBudget?: number    // 120
   concurrency?: number    // 3
   isCancelled?: () => boolean
+  /** 每个输入目录得出内容类型后回调（递归子目录的内容也计入） */
+  onKind?: (root: string, kind: DavDirKind) => void
 }
 
-export interface DavProbeCacheEntry { has: boolean | null; at: number }
+export interface DavProbeCacheEntry { has: boolean | null; kind?: DavDirKind; at: number }
 
-// v2：判定从「有没有视频」改成「有没有可播内容（视频或音乐）」，v1 的 none 结论
-// 会把纯曲库目录误藏 24h，换 key 让旧结论整体作废。
-export const DAV_PROBE_CACHE_KEY = 'zplayer:dav:dir-videos:v2'
+// v3：在 v2「有没有可播内容」基础上记录 video/audio 类型，供文件夹封面分流；
+// 旧结论没有 kind，换 key 让它们整体重探一次。
+export const DAV_PROBE_CACHE_KEY = 'zplayer:dav:dir-videos:v3'
 export const PROBE_NONE_TTL_MS = 86_400_000
 export const PROBE_UNKNOWN_TTL_MS = 600_000
 
@@ -28,6 +32,9 @@ const MAX_CACHE_ENTRIES = 200
 
 interface RootState {
   result?: DavVideoState
+  /** 递归枚举到的视频/音乐内容，用来决定文件夹封面源 */
+  hasVideo: boolean
+  hasAudio: boolean
   /** 该输入目录尚未完成的探测任务数（含排队与执行中）。 */
   open: number
   /** 该输入目录已消耗的 PROPFIND 次数。 */
@@ -59,15 +66,19 @@ function childPathOf(parent: string, entry: ProbeListEntry): string {
   return joinPath(parent, entry.name)
 }
 
-/** 目录里是否有可播内容：视频或音乐都算（纯曲库目录不能被当成空目录藏掉）。 */
-function hasPlayableContent(entries: ProbeListEntry[]): boolean {
-  return entries.some((entry) => {
-    if (entry.isDir) return false
+/** 目录里的可播内容类型：视频/音乐都算（纯曲库目录不能被当成空目录藏掉）。 */
+function playableKindOf(entries: ProbeListEntry[]): { video: boolean, audio: boolean } {
+  let video = false
+  let audio = false
+  for (const entry of entries) {
+    if (entry.isDir) continue
     const i = entry.name.lastIndexOf('.')
-    if (i < 0) return false
+    if (i < 0) continue
     const ext = entry.name.slice(i).toLowerCase()
-    return WEBDAV_VIDEO_EXTENSIONS.has(ext) || WEBDAV_AUDIO_EXTENSIONS.has(ext)
-  })
+    if (WEBDAV_VIDEO_EXTENSIONS.has(ext)) video = true
+    else if (WEBDAV_AUDIO_EXTENSIONS.has(ext)) audio = true
+  }
+  return { video, audio }
 }
 
 export function createVideoProbe(opts: VideoProbeOptions): {
@@ -88,19 +99,26 @@ export function createVideoProbe(opts: VideoProbeOptions): {
         let active = 0
         let settled = false
 
-        for (const dir of dirs) states.set(dir, { open: 0, spent: 0 })
+        for (const dir of dirs) states.set(dir, { open: 0, spent: 0, hasVideo: false, hasAudio: false })
 
         const finish = (root: string, state: DavVideoState) => {
           if (results.has(root)) return
           results.set(root, state)
-          states.get(root)!.result = state
+          const st = states.get(root)!
+          st.result = state
+          const kind: DavDirKind = st.hasVideo && st.hasAudio ? 'mixed'
+            : st.hasVideo ? 'video'
+              : st.hasAudio ? 'audio'
+                : state === 'unknown' ? 'unknown' : 'none'
+          opts.onKind?.(root, kind)
         }
 
         const settle = () => {
           if (settled) return
           settled = true
           for (const dir of dirs) {
-            if (!results.has(dir)) results.set(dir, opts.isCancelled?.() ? 'unknown' : 'none')
+            if (results.has(dir)) continue
+            finish(dir, opts.isCancelled?.() ? 'unknown' : 'none')
           }
           resolve(results)
         }
@@ -129,7 +147,10 @@ export function createVideoProbe(opts: VideoProbeOptions): {
               return
             }
             if (st.result) return
-            if (hasPlayableContent(entries)) {
+            const kind = playableKindOf(entries)
+            st.hasVideo ||= kind.video
+            st.hasAudio ||= kind.audio
+            if (kind.video || kind.audio) {
               finish(task.root, 'has')
               return
             }
