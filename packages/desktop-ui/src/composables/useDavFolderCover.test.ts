@@ -2,9 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDavFolderCover } from './useDavFolderCover'
 
 const dir = (name: string, href = `/${name}/`) => ({ href, name, isDir: true }) as any
-const artist = (name: string, avatar = `https://img/${name}.jpg`) => ({
-  id: name, name, avatar, songCount: 0, source: 'netease',
+const artist = (name: string, avatar = `https://img/${name}.jpg`, alias: string[] = []) => ({
+  id: name, name, alias, avatar, songCount: 0, source: 'netease',
 }) as any
+const song = (album: string, cover: string) => ({ id: album, title: 'x', artist: 'a', album, cover, duration: 0, source: 'netease' }) as any
 
 describe('useDavFolderCover', () => {
   beforeEach(() => { vi.useRealTimers() })
@@ -21,7 +22,6 @@ describe('useDavFolderCover', () => {
   })
 
   it('只有非同名结果时不挂封面（分类目录不误配歌手照片）', async () => {
-    // 哪怕只搜到一个结果也不认：目录名「普通话」不该挂上「周杰伦」的照片
     const search = vi.fn(async () => [artist('周杰伦')])
     const cover = useDavFolderCover({ search })
     const d = dir('普通话')
@@ -42,6 +42,30 @@ describe('useDavFolderCover', () => {
     expect(cover.covers.get(d.href)?.url).toBe('https://img/周华健.jpg')
   })
 
+  it('英文简写按平台顺序取锚定命中：tank → Tank吕建忠，而不是同名外国歌手', async () => {
+    const search = vi.fn(async () => [
+      artist('Tank吕建忠', 'https://img/tank-cn.jpg', ['吕建忠']),
+      artist('Tank', 'https://img/tank-foreign.jpg'),
+    ])
+    const cover = useDavFolderCover({ search })
+    const d = dir('tank')
+    cover.requestAll([d])
+    await vi.waitFor(() => expect(cover.covers.get(d.href)?.state).toBe('ready'))
+    expect(cover.covers.get(d.href)?.url).toBe('https://img/tank-cn.jpg')
+  })
+
+  it('英文简写认别名：Jay → 周杰伦（alias Jay Chou），不取山寨号', async () => {
+    const search = vi.fn(async () => [
+      artist('周杰伦', 'https://img/jay.jpg', ['Jay Chou', '周董']),
+      artist('Jay', 'https://img/fake.jpg', ['周杰伦', '林俊杰']),
+    ])
+    const cover = useDavFolderCover({ search })
+    const d = dir('Jay')
+    cover.requestAll([d])
+    await vi.waitFor(() => expect(cover.covers.get(d.href)?.state).toBe('ready'))
+    expect(cover.covers.get(d.href)?.url).toBe('https://img/jay.jpg')
+  })
+
   it('唯一近名兜底：徐小薇 → 徐薇；多个候选时不认', async () => {
     const near = useDavFolderCover({ search: vi.fn(async () => [artist('徐薇')]) })
     const d = dir('徐小薇')
@@ -53,6 +77,32 @@ describe('useDavFolderCover', () => {
     const d2 = dir('徐小薇', '/徐小薇2/')
     ambiguous.requestAll([d2])
     await vi.waitFor(() => expect(ambiguous.covers.get(d2.href)?.state).toBe('none'))
+  })
+
+  it('专辑目录取专辑封面，不再搜歌手（02.范特西.2001-09-14）', async () => {
+    const search = vi.fn(async () => [artist('周杰伦')])
+    const searchSongs = vi.fn(async () => [
+      song('八度空间', 'https://img/other.jpg'),
+      song('范特西', 'https://img/fantasy.jpg'),
+    ])
+    const cover = useDavFolderCover({ search, searchSongs })
+    const d = dir('02.范特西.2001-09-14')
+    cover.requestAll([d])
+    await vi.waitFor(() => expect(cover.covers.get(d.href)?.state).toBe('ready'))
+    expect(searchSongs).toHaveBeenCalledWith('范特西')
+    expect(search).not.toHaveBeenCalled()
+    expect(cover.covers.get(d.href)?.url).toBe('https://img/fantasy.jpg')
+  })
+
+  it('专辑目录搜不到封面时退回歌手头像（01.Jay.2000-11-07 → 周杰伦）', async () => {
+    const search = vi.fn(async () => [artist('周杰伦', 'https://img/jay.jpg', ['Jay Chou'])])
+    const searchSongs = vi.fn(async () => [song('范特西', 'https://img/fantasy.jpg')])
+    const cover = useDavFolderCover({ search, searchSongs })
+    const d = dir('01.Jay.2000-11-07')
+    cover.requestAll([d])
+    await vi.waitFor(() => expect(cover.covers.get(d.href)?.state).toBe('ready'))
+    expect(search).toHaveBeenCalledWith('Jay')
+    expect(cover.covers.get(d.href)?.url).toBe('https://img/jay.jpg')
   })
 
   it('搜索失败降级文件夹图标，且失败结果缓存不重复搜', async () => {

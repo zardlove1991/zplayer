@@ -16,7 +16,7 @@ describe('NeteaseAdapter.searchArtists（歌手文件夹封面）', () => {
   it('明文 GET type=100，映射歌手头像并压到 300x300', async () => {
     requestMock.mockResolvedValue({
       data: { result: { artists: [{
-        id: 6452, name: '周杰伦', musicSize: 591, albumSize: 46,
+        id: 6452, name: '周杰伦', alias: ['Jay Chou', '周董'], musicSize: 591, albumSize: 46,
         img1v1Url: 'https://p1.music.126.net/face.jpg?param=640y640',
         picUrl: 'https://p1.music.126.net/raw.jpg',
       }] } },
@@ -28,7 +28,7 @@ describe('NeteaseAdapter.searchArtists（歌手文件夹封面）', () => {
     }))
     expect(requestMock.mock.calls[0][0].url).toContain(encodeURIComponent('周杰伦'))
     expect(artists).toEqual([{
-      id: '6452', name: '周杰伦',
+      id: '6452', name: '周杰伦', alias: ['Jay Chou', '周董'],
       avatar: 'https://p1.music.126.net/face.jpg?param=300y300',
       songCount: 591, albumCount: 46, source: 'netease',
     }])

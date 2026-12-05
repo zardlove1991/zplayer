@@ -205,6 +205,8 @@ export interface MusicPlaylist {
 export interface MusicArtist {
   id: string
   name: string
+  /** 别名/原名（周杰伦 → Jay Chou；Tank吕建忠 → 吕建忠）。按名字匹配歌手时要一起看 */
+  alias?: string[]
   avatar: string
   songCount: number
   albumCount?: number

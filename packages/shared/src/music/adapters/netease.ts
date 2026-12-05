@@ -632,6 +632,7 @@ export class NeteaseAdapter implements IMusicAdapter {
       return list.map((a: any) => ({
         id: String(a.id || ''),
         name: a.name || '',
+        alias: Array.isArray(a.alias) && a.alias.length ? a.alias : (Array.isArray(a.alia) ? a.alia : []),
         avatar: this.normalizeArtistAvatar(a.img1v1Url || a.picUrl || ''),
         songCount: Number(a.musicSize || 0),
         albumCount: Number(a.albumSize || 0),

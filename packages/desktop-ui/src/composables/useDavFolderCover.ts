@@ -1,20 +1,21 @@
-// WebDAV 文件夹封面：目录名通常是歌手名，按名字从音乐平台搜歌手头像做封面。
+// WebDAV 文件夹封面：目录名通常是歌手名或专辑名，按名字联网取图。
 // 镜像 useDavAudioMeta / useDavMediaWall 的 generation / LRU / 并发骨架；
 // 搜不到 / 网络失败都静默降级为文件夹图标，绝不阻塞浏览。
 import { reactive } from 'vue'
 import { getAppPlatform } from '@zplayer/app-core/platform/context'
-import { searchArtists } from '@zplayer/shared/music'
-import type { MusicArtist } from '@zplayer/shared/music'
+import { crossSourceSearchPage, searchArtists } from '@zplayer/shared/music'
+import type { MusicArtist, MusicSong } from '@zplayer/shared/music'
 import type { WebDAVDirEntry } from '@/utils/webdav'
 
 export interface DavFolderCoverInfo {
-  /** pending = 正在搜；ready = 有头像；none = 搜不到/失败，显示文件夹图标 */
+  /** pending = 正在搜；ready = 有图；none = 搜不到/失败，显示文件夹图标 */
   state: 'pending' | 'ready' | 'none'
   url?: string
 }
 
 export interface DavFolderCoverDeps {
   search?: (name: string) => Promise<MusicArtist[]>
+  searchSongs?: (keyword: string) => Promise<MusicSong[]>
   imageUrl?: (url: string) => string
   cacheKeyOf?: (href: string) => string
 }
@@ -39,15 +40,15 @@ function normalize(name: string): string {
 
 /** 多歌手目录名（周华健_齐豫 / 王力宏&齐豫）拆成候选名，按出现顺序取第一个命中的 */
 function artistCandidates(name: string): string[] {
-  const normalized = normalize(name)
-  const parts = normalized
+  const trimmed = name.trim()
+  const parts = trimmed
     .split(/[_&+＋、,，/]|\s+vs\.?\s+|\s+[-–—]\s+|\s+/i)
     .map(part => part.trim())
     .filter(Boolean)
-  return [...new Set([normalized, ...parts])]
+  return [...new Set([trimmed, ...parts])]
 }
 
-/** 只差一个字/一个插入删除：徐小薇 → 徐薇。短名字与多候选都不走，避免挂错照片 */
+/** 只差一个字/一个插入删除：徐小薇 → 徐薇。短名字不走，避免挂错照片 */
 function withinOneEdit(a: string, b: string): boolean {
   if (a.length < 2 || b.length < 2 || Math.abs(a.length - b.length) > 1) return false
   if (a === b) return true
@@ -68,18 +69,66 @@ function withinOneEdit(a: string, b: string): boolean {
   return true
 }
 
+/** 锚定关系：相等 / 前缀 / 后缀。不用 includes —— 否则「精选」会命中「快歌音乐精选」 */
+function anchored(candidate: string, keyword: string): boolean {
+  return candidate === keyword || candidate.startsWith(keyword) || candidate.endsWith(keyword)
+}
+
+function hasLatin(text: string): boolean {
+  return /[a-z]/.test(text)
+}
+
+function namesOf(artist: MusicArtist): string[] {
+  return [artist.name, ...(artist.alias ?? [])].map(normalize).filter(Boolean)
+}
+
+/**
+ * 选歌手。网易云自己的相关性排序把正主放在第 1（Tank吕建忠 排在外国歌手 Tank 前面，
+ * 周杰伦排在山寨号 Jay 前面），所以英文/简写名按平台顺序取第一个「名字或别名锚定命中」的；
+ * 纯中文名保持严格同名 + 近名兜底，避免「精选」「华语」这类分类目录挂上无关头像。
+ */
 function pickArtist(artists: MusicArtist[], name: string): MusicArtist | undefined {
-  const candidates = artistCandidates(name)
-  for (const candidate of candidates) {
-    const exact = artists.find(a => normalize(a.name) === candidate)
-    if (exact?.avatar) return exact
+  const candidates = artistCandidates(name).map(normalize).filter(c => c.length >= 2)
+  if (!candidates.length) return undefined
+  const usable = artists.filter(a => a.avatar)
+
+  if (candidates.some(hasLatin)) {
+    for (const artist of usable) {
+      if (namesOf(artist).some(n => candidates.some(c => anchored(n, c)))) return artist
+    }
+    return undefined
   }
-  // 近名兜底：只有搜到唯一一个歌手时才认（「精选」这类分类会搜出几十个，直接拒掉）
-  if (artists.length === 1 && artists[0].avatar
-    && candidates.some(candidate => withinOneEdit(normalize(artists[0].name), candidate))) {
-    return artists[0]
+
+  for (const candidate of candidates) {
+    const exact = usable.find(a => namesOf(a).includes(candidate))
+    if (exact) return exact
+  }
+  // 近名兜底只在「只搜到一个歌手」时认：多候选时近名太容易撞上无关歌手
+  if (usable.length === 1 && namesOf(usable[0]).some(n => candidates.some(c => withinOneEdit(n, c)))) {
+    return usable[0]
   }
   return undefined
+}
+
+/** 专辑目录：01.Jay.2000-11-07 / 02.范特西.2001-09-14 / 03.八度空间 → 专辑名 */
+const ALBUM_FOLDER_RE = /^\s*\d{1,3}\s*[.\-_]\s*(.+?)(?:\s*[.\-_]\s*\d{4}[.\-/]\s*\d{1,2}[.\-/]\s*\d{1,2})?\s*$/
+
+function albumTitleOf(name: string): string | undefined {
+  const title = name.match(ALBUM_FOLDER_RE)?.[1]?.trim()
+  return title && title.length >= 2 ? title : undefined
+}
+
+/** 专辑封面：优先专辑名完全一致的歌曲，其次互相包含（专辑名带副标题时） */
+function pickAlbumCover(songs: MusicSong[], title: string): string {
+  const needle = normalize(title)
+  const usable = songs.filter(s => s.cover)
+  const exact = usable.find(s => normalize(s.album) === needle)
+  if (exact) return exact.cover
+  const loose = usable.find((s) => {
+    const album = normalize(s.album)
+    return album.length >= 2 && (album.includes(needle) || needle.includes(album))
+  })
+  return loose?.cover || ''
 }
 
 export function useDavFolderCover(deps: DavFolderCoverDeps = {}) {
@@ -110,18 +159,31 @@ export function useDavFolderCover(deps: DavFolderCoverDeps = {}) {
         const key = cacheKey(href)
         let url = cache.get(key)
         if (url === undefined) {
-          const search = deps.search ?? ((kw: string) => searchArtists(kw))
-          // 整名搜不到时按拆分候选重搜（周华健_齐豫 整名 artistCount=0，拆开两个都有）
-          let pick: MusicArtist | undefined
-          for (const keyword of artistCandidates(name)) {
+          const album = albumTitleOf(name)
+          const query = album ?? name
+          let found = ''
+          // 1) 专辑目录：按专辑名搜歌曲，取专辑封面（比歌手头像更贴切，15 张专辑各不相同）
+          if (album) {
+            const searchSongs = deps.searchSongs
+              ?? ((kw: string) => crossSourceSearchPage(kw, 1).then(r => r.songs))
+            const songs = await withTimeout(searchSongs(album), SEARCH_TIMEOUT_MS)
             if (jobGeneration !== generation || !covers.has(href)) return
-            const artists = await withTimeout(search(keyword), SEARCH_TIMEOUT_MS)
-            if (jobGeneration !== generation || !covers.has(href)) return
-            // 同名优先 → 多歌手拆分 → 唯一近名兜底；分类目录搜出一堆结果时一律不认
-            pick = artists ? pickArtist(artists, name) : undefined
-            if (pick || artists?.length) break
+            found = songs ? pickAlbumCover(songs, album) : ''
           }
-          url = pick?.avatar ? toImageUrl(pick.avatar) : null
+          // 2) 歌手目录：整名搜不到时按拆分候选重搜（周华健_齐豫 整名 artistCount=0）
+          if (!found) {
+            const search = deps.search ?? ((kw: string) => searchArtists(kw))
+            let pick: MusicArtist | undefined
+            for (const keyword of artistCandidates(query)) {
+              if (jobGeneration !== generation || !covers.has(href)) return
+              const artists = await withTimeout(search(keyword), SEARCH_TIMEOUT_MS)
+              if (jobGeneration !== generation || !covers.has(href)) return
+              pick = artists ? pickArtist(artists, query) : undefined
+              if (pick || artists?.length) break
+            }
+            found = pick?.avatar || ''
+          }
+          url = found ? toImageUrl(found) : null
           while (cache.size >= CACHE_LIMIT) {
             const oldest = cache.keys().next().value
             if (oldest === undefined) break
