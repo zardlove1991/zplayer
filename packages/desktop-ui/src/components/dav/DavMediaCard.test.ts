@@ -46,7 +46,9 @@ describe('DavMediaCard', () => {
         folderCover: { state: 'ready', url: 'https://img/artist.jpg' },
       },
     })
-    expect(w.find('.dav-card--artist').exists()).toBe(true)
+    // 有/无封面的文件夹卡高度必须一致：不能给有封面的加方形 aspect-ratio 覆盖
+    expect(w.find('.dav-card--artist').exists()).toBe(false)
+    expect(w.find('.dav-card--dir').exists()).toBe(true)
     const img = w.find('img')
     expect(img.attributes('src')).toBe('https://img/artist.jpg')
     await img.trigger('error')

@@ -142,7 +142,7 @@ onUnmounted(() => {
     ref="root"
     type="button"
     class="dav-card"
-    :class="{ 'dav-card--dir': kind === 'dir', 'dav-card--audio': kind === 'audio', 'dav-card--artist': kind === 'dir' && hasImage, 'dav-card--active': active, 'dav-card--series': isSeries }"
+    :class="{ 'dav-card--dir': kind === 'dir', 'dav-card--audio': kind === 'audio', 'dav-card--active': active, 'dav-card--series': isSeries }"
     :title="titleAttr"
     @click="emit('open')"
   >
@@ -208,9 +208,9 @@ onUnmounted(() => {
   transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
 }
 
-/* 音乐封面/歌手头像通常是方形：与海报区分，不裁切 */
-.dav-card--audio,
-.dav-card--artist { aspect-ratio: 1 / 1; }
+/* 音乐封面通常是方形：与海报区分，不裁切专辑图。文件夹卡统一用 2:3，
+   有/无封面的文件夹在同一行高度才一致（头像靠 object-fit 裁切填充） */
+.dav-card--audio { aspect-ratio: 1 / 1; }
 
 .dav-card:hover {
   border-color: var(--border-hover);
