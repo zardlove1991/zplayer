@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { WallMediaInfo } from '@/composables/useDavMediaWall'
 import type { DavAudioInfo } from '@/composables/useDavAudioMeta'
+import type { DavFolderCoverInfo } from '@/composables/useDavFolderCover'
 import type { WebDAVDirEntry } from '@/utils/webdav'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
@@ -10,6 +11,8 @@ const props = withDefaults(defineProps<{
   info?: WallMediaInfo
   /** 音频刮削结果：封面/歌手/时长（标签 → sidecar → 在线） */
   audioInfo?: DavAudioInfo
+  /** 文件夹封面：按目录名（歌手名）搜到的歌手头像 */
+  folderCover?: DavFolderCoverInfo
   active?: boolean
   /** 剧集卡：覆盖标题（用聚合出的片名，而不是某个单集文件名） */
   displayTitle?: string
@@ -86,22 +89,31 @@ const titleText = computed(() =>
 /** tooltip：剧集卡给出集数，方便悬停确认 */
 const titleAttr = computed(() => (isSeries.value ? `${titleText.value}（${props.episodeCount} 集）` : props.entry.name))
 
-/** 有图可渲染：视频走媒体墙管线，音频走音乐刮削结果。 */
-const hasImage = computed(() => props.kind === 'video'
-  ? !!props.info?.imageUrl
-  : props.kind === 'audio' && !!props.audioInfo?.coverUrl)
+/** 有图可渲染：视频走媒体墙管线，音频走音乐刮削结果，文件夹走歌手头像。 */
+const hasImage = computed(() => {
+  if (props.kind === 'video') return !!props.info?.imageUrl
+  if (props.kind === 'audio') return !!props.audioInfo?.coverUrl
+  return !!props.folderCover?.url
+})
 /** 仍在取图管线里（未入队 / pending）：显示骨架，而不是「无封面」图标。 */
-const showSkeleton = computed(() => !hasImage.value && (props.kind === 'video'
-  ? props.info?.state !== 'icon'
-  : props.audioInfo?.state === 'pending'))
+const showSkeleton = computed(() => {
+  if (hasImage.value) return false
+  if (props.kind === 'video') return props.info?.state !== 'icon'
+  if (props.kind === 'audio') return props.audioInfo?.state === 'pending'
+  return props.folderCover?.state === 'pending'
+})
 /** sidecar 是用户自己的图（比例未知）：模糊背景 + 完整前景，绝不裁切内容。 */
 const isSidecar = computed(() => props.info?.imageKind === 'sidecar' || props.audioInfo?.coverKind === 'sidecar')
-const imageUrl = computed(() => (props.kind === 'audio' ? props.audioInfo?.coverUrl : props.info?.imageUrl) || '')
+const imageUrl = computed(() => {
+  if (props.kind === 'video') return props.info?.imageUrl || ''
+  if (props.kind === 'audio') return props.audioInfo?.coverUrl || ''
+  return props.folderCover?.url || ''
+})
 /** 模糊底图加载失败：去掉底图，只留前景（避免出现破图标） */
 const backdropFailed = ref(false)
 
 onMounted(() => {
-  if (props.kind === 'dir') return
+  if (props.kind === 'dir' && props.folderCover?.url) return
   if (props.kind === 'video' && props.info?.imageUrl) return
   if (props.kind === 'audio' && props.audioInfo?.coverUrl) return
   if (typeof IntersectionObserver === 'undefined') {
@@ -130,7 +142,7 @@ onUnmounted(() => {
     ref="root"
     type="button"
     class="dav-card"
-    :class="{ 'dav-card--dir': kind === 'dir', 'dav-card--audio': kind === 'audio', 'dav-card--active': active, 'dav-card--series': isSeries }"
+    :class="{ 'dav-card--dir': kind === 'dir', 'dav-card--audio': kind === 'audio', 'dav-card--artist': kind === 'dir' && hasImage, 'dav-card--active': active, 'dav-card--series': isSeries }"
     :title="titleAttr"
     @click="emit('open')"
   >
@@ -196,8 +208,9 @@ onUnmounted(() => {
   transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
 }
 
-/* 音乐封面通常是方形：与海报区分，不裁切专辑图 */
-.dav-card--audio { aspect-ratio: 1 / 1; }
+/* 音乐封面/歌手头像通常是方形：与海报区分，不裁切 */
+.dav-card--audio,
+.dav-card--artist { aspect-ratio: 1 / 1; }
 
 .dav-card:hover {
   border-color: var(--border-hover);

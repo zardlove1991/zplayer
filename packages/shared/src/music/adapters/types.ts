@@ -140,8 +140,10 @@ export interface IMusicAdapter {
  getHotPlaylists?(limit: number): Promise<MusicPlaylist[]>
  /** 榜单列表（首页榜单 tab 用）。返回可用榜单，点击进 ChartDetail 看具体歌曲 */
  getTopLists?(): Promise<MusicPlaylist[]>
- /** 热门歌手列表（歌手 tab 用）。categoryCode 不传 = 跨分类混拉（不翻页），传 = 单分类可翻页 */
+  /** 热门歌手列表（歌手 tab 用）。categoryCode 不传 = 跨分类混拉（不翻页），传 = 单分类可翻页 */
   getHotArtists?(limit: number, categoryCode?: number, offset?: number): Promise<MusicArtist[]>
+  /** 按名字搜歌手（本地文件夹封面等场景用）。返回带头像的歌手，最近似项排在前 */
+  searchArtists?(keyword: string): Promise<MusicArtist[]>
   /** 歌手热门歌曲（歌手详情页用）。name 为可选的歌手名，adapter 可用它走搜索端点绕过 weapi 鉴权 */
   getArtistHotSongs?(id: string, limit: number, name?: string): Promise<MusicSong[]>
   /** 歌手歌曲分页（歌手详情页「加载更多」用）。offset 由各源自定义游标语义（一般 = 已消费条数） */

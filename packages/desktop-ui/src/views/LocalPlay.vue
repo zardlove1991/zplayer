@@ -44,6 +44,7 @@ import {
 } from '@/utils/dav-content-probe'
 import { useDavMediaWall } from '@/composables/useDavMediaWall'
 import { useDavAudioMeta } from '@/composables/useDavAudioMeta'
+import { useDavFolderCover } from '@/composables/useDavFolderCover'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { pickSidecarImage } from '@/utils/dav-media'
 import DavMediaCard from '@/components/dav/DavMediaCard.vue'
@@ -424,6 +425,11 @@ const davAudio = useDavAudioMeta({
   cacheKeyOf: href => `${davActive.value?.accId || ''}:${href}`,
 })
 
+/** 文件夹封面：目录名即歌手名，按名字联网搜歌手头像；不进目录、不额外 PROPFIND */
+const davFolderCover = useDavFolderCover({
+  cacheKeyOf: href => `${davActive.value?.accId || ''}:${href}`,
+})
+
 function davFolderName(path: string): string {
   return path.replace(/^\/+|\/+$/g, '').split('/').pop() || ''
 }
@@ -634,8 +640,10 @@ async function submitDavAccount() {
     const probeGen = davProbeGen
     davWall.reset()
     davAudio.reset()
+    davFolderCover.reset()
     davHiddenDirs.value = new Set()
     davEntries.value = entries
+    davFolderCover.requestAll(entries)
     davPath.value = '/'
     closeDavForm()
     startDavProbe(acc, entries, { url: acc.url, username: acc.username, password: acc.password, remotePath: '/' }, probeGen, false)
@@ -729,6 +737,7 @@ async function browseDav(path: string, opts: { forceProbe?: boolean } = {}) {
   const probeGen = davProbeGen
   davWall.reset()
   davAudio.reset()
+  davFolderCover.reset()
   davHiddenDirs.value = new Set()
   davLoading.value = true
   davHint.value = ''
@@ -758,6 +767,8 @@ async function browseDav(path: string, opts: { forceProbe?: boolean } = {}) {
       entries,
       davAudioCtx(),
     )
+    // 文件夹封面在列目录后启动：卡片先出文件夹图标，歌手头像随后逐张回填
+    davFolderCover.requestAll(entries)
     acc.connected = true
     acc.authFailed = false
     startDavProbe(acc, entries, config, probeGen, opts.forceProbe === true)
@@ -832,6 +843,7 @@ watch(tab, (t) => {
     davProbeGen++
     davWall.reset()
     davAudio.reset()
+    davFolderCover.reset()
     davSeriesOpen.value = null
     return
   }
@@ -1267,6 +1279,9 @@ onUnmounted(() => {
               :key="`d-${e.href}`"
               :entry="e"
               kind="dir"
+              :folder-cover="davFolderCover.covers.get(e.href)"
+              @request="davFolderCover.request(e.href, e.name)"
+              @image-error="davFolderCover.markFailed(e.href)"
               @open="browseDav(e.href)"
             />
             <DavMediaCard
@@ -1299,7 +1314,14 @@ onUnmounted(() => {
           <div v-else class="lp-list lp-list--browser">
             <button v-for="e in davFilteredDirs" :key="e.href" class="lp-row" @click="browseDav(e.href)">
               <span class="lp-thumb lp-thumb--folder">
-                <component :is="FolderOutline" class="lp-thumb-icon" />
+                <img
+                  v-if="davFolderCover.covers.get(e.href)?.url"
+                  class="lp-thumb-img"
+                  :src="davFolderCover.covers.get(e.href)?.url"
+                  alt=""
+                  @error="davFolderCover.markFailed(e.href)"
+                >
+                <component v-else :is="FolderOutline" class="lp-thumb-icon" />
               </span>
               <span class="lp-row-info">
                 <span class="lp-row-name" :title="e.name">{{ e.name }}</span>

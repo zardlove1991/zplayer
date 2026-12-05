@@ -37,4 +37,19 @@ describe('DavMediaCard', () => {
     expect(w.text()).toContain('TV')
     expect(w.find('.dav-card--dir').exists()).toBe(true)
   })
+
+  it('文件夹有歌手头像时渲染封面，失败上报 image-error', async () => {
+    const w = mount(DavMediaCard, {
+      props: {
+        entry: { href: '/周杰伦/', name: '周杰伦', isDir: true } as any,
+        kind: 'dir',
+        folderCover: { state: 'ready', url: 'https://img/artist.jpg' },
+      },
+    })
+    expect(w.find('.dav-card--artist').exists()).toBe(true)
+    const img = w.find('img')
+    expect(img.attributes('src')).toBe('https://img/artist.jpg')
+    await img.trigger('error')
+    expect(w.emitted('image-error')).toHaveLength(1)
+  })
 })

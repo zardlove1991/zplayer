@@ -23,6 +23,8 @@ const OFFICIAL_TOPLISTS: Array<{ id: string, name: string }> = [
 const TOP_PLAYLISTS_API = 'https://music.163.com/weapi/personalized/playlist'
 const TOP_PLAYLISTS_LIMIT = 12
 const ARTIST_LIST_API = 'https://music.163.com/weapi/artist/list'
+/** 明文 GET 的歌手搜索（type=100）：返回 artists[].picUrl / img1v1Url，用于按名字取歌手头像 */
+const ARTIST_SEARCH_API = 'https://music.163.com/api/search/get/web'
 const ARTIST_SONGS_API = 'https://music.163.com/weapi/artist/songs'
 const ARTIST_TOP_SONG_API = 'https://music.163.com/weapi/artist/top/song'
 const ALBUM_DETAIL_API = 'https://music.163.com/weapi/v1/album/detail'
@@ -605,6 +607,36 @@ export class NeteaseAdapter implements IMusicAdapter {
       const data = await this.postRequest<any>(ALBUM_DETAIL_API, body, this.buildHeaders())
       const songs = data?.album?.songs || data?.songs || []
       return songs.slice(0, limit).map((s: any) => this.parseSong(s))
+    }
+    catch {
+      return []
+    }
+  }
+
+  /**
+   * 按名字搜歌手头像（本地/WebDAV 歌手文件夹封面用）。
+   * 走明文 GET 的 search/get/web（type=100）：无需 weapi 加密，未登录会话也能用；
+   * img1v1Url 是方形头像，picUrl 分辨率更高，优先 1:1 的那张。
+   */
+  async searchArtists(keyword: string, limit = 10): Promise<MusicArtist[]> {
+    const name = keyword.trim()
+    if (!name) return []
+    try {
+      const res = await useHttpClient().request<any>({
+        url: `${ARTIST_SEARCH_API}?s=${encodeURIComponent(name)}&type=100&offset=0&limit=${limit}`,
+        method: 'GET',
+        headers: this.buildHeaders(),
+      })
+      const list = res?.data?.result?.artists
+      if (!Array.isArray(list)) return []
+      return list.map((a: any) => ({
+        id: String(a.id || ''),
+        name: a.name || '',
+        avatar: this.normalizeArtistAvatar(a.img1v1Url || a.picUrl || ''),
+        songCount: Number(a.musicSize || 0),
+        albumCount: Number(a.albumSize || 0),
+        source: 'netease',
+      }))
     }
     catch {
       return []

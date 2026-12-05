@@ -197,6 +197,17 @@ export async function getHotPlaylists(source = 'netease', limit = 12) {
   catch { return [] }
 }
 
+/** 按名字搜歌手头像：未指定源时优先 netease，未启用则回退到第一个实现该能力的源。 */
+export async function searchArtists(keyword: string, source?: string): Promise<import('./types').MusicArtist[]> {
+  ensureSources()
+  const ad = source
+    ? adapters.get(source)
+    : (adapters.get('netease') ?? Array.from(adapters.values()).find(a => typeof a.searchArtists === 'function'))
+  if (!ad?.searchArtists) return []
+  try { return await ad.searchArtists(keyword) }
+  catch { return [] }
+}
+
 export async function getHotArtists(source = 'netease', limit = 30, categoryCode?: number, offset = 0) {
   ensureSources()
   const ad = adapters.get(source)

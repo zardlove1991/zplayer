@@ -31,6 +31,16 @@ const davAudioMock = vi.hoisted(() => ({
   clearCache: vi.fn(),
 }))
 vi.mock('@/composables/useDavAudioMeta', () => ({ useDavAudioMeta: () => davAudioMock }))
+// 文件夹封面在 composable 自己的单测里覆盖；这里只验证 LocalPlay 接线
+const davFolderCoverMock = vi.hoisted(() => ({
+  covers: new Map<string, any>(),
+  requestAll: vi.fn(),
+  request: vi.fn(),
+  markFailed: vi.fn(),
+  reset: vi.fn(),
+  clearCache: vi.fn(),
+}))
+vi.mock('@/composables/useDavFolderCover', () => ({ useDavFolderCover: () => davFolderCoverMock }))
 
 // 播放舞台整体打桩：DPlayer/hls.js 生命周期由 LocalPlayerStage 自己的单测覆盖，
 // 这里只验证父组件传的 URL / 类型 / 续播与错误文案接线。
@@ -50,6 +60,9 @@ const { default: LocalPlay } = await import('./LocalPlay.vue')
 beforeEach(() => {
   setActivePinia(createPinia())
   davAudioMock.infos.clear()
+  davFolderCoverMock.covers.clear()
+  davFolderCoverMock.requestAll.mockClear()
+  davFolderCoverMock.request.mockClear()
   davAudioMock.requestAll.mockClear()
   davAudioMock.ready.mockClear()
   davAudioMock.markImageFailed.mockClear()
