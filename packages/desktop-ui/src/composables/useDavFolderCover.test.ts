@@ -105,6 +105,69 @@ describe('useDavFolderCover', () => {
     expect(cover.covers.get(d.href)?.url).toBe('https://img/jay.jpg')
   })
 
+  it('目录内置 cover.jpg 最优先：不联网搜歌手/专辑', async () => {
+    const search = vi.fn(async () => [artist('周杰伦')])
+    const searchSongs = vi.fn(async () => [song('范特西', 'https://img/fantasy.jpg')])
+    const cover = useDavFolderCover({
+      search,
+      searchSongs,
+      coverUrl: href => `proxy:${href}`,
+    })
+    const d = dir('02.范特西.2001-09-14')
+    cover.request(d.href, d.name, '/02.范特西.2001-09-14/cover.jpg')
+    expect(cover.covers.get(d.href)).toEqual({ state: 'ready', url: 'proxy:/02.范特西.2001-09-14/cover.jpg', kind: 'local' })
+    expect(search).not.toHaveBeenCalled()
+    expect(searchSongs).not.toHaveBeenCalled()
+  })
+
+  it('内置封面经 requestAll 传入；reset 后重进仍按当前地址重建（不写缓存）', () => {
+    let prefix = 'v1'
+    const cover = useDavFolderCover({ coverUrl: href => `${prefix}:${href}` })
+    const d = dir('周杰伦')
+    cover.requestAll([d], e => `${e.href}cover.jpg`)
+    expect(cover.covers.get(d.href)).toMatchObject({ state: 'ready', kind: 'local', url: 'v1:/周杰伦/cover.jpg' })
+
+    cover.reset()
+    prefix = 'v2'
+    cover.requestAll([d], e => `${e.href}cover.jpg`)
+    expect(cover.covers.get(d.href)?.url).toBe('v2:/周杰伦/cover.jpg')
+  })
+
+  it('内置封面晚于联网搜索：锁定后迟到的搜索结果不覆盖', async () => {
+    let resolveSearch!: (v: any) => void
+    const search = vi.fn(() => new Promise<any>((r) => { resolveSearch = r }))
+    const cover = useDavFolderCover({ search })
+    const d = dir('周杰伦')
+    cover.request(d.href, d.name) // 卡片懒加载先发联网搜索
+    await vi.waitFor(() => expect(search).toHaveBeenCalled())
+    expect(cover.covers.get(d.href)?.state).toBe('pending')
+
+    // 探测晚到：内置封面接管
+    cover.request(d.href, d.name, '/周杰伦/cover.jpg')
+    expect(cover.covers.get(d.href)).toMatchObject({ state: 'ready', kind: 'local' })
+
+    resolveSearch([artist('周杰伦')])
+    await new Promise(r => setTimeout(r, 0))
+    expect(cover.covers.get(d.href)).toMatchObject({ kind: 'local', url: '/周杰伦/cover.jpg' })
+  })
+
+  it('内置封面坏图后解锁：可以回退联网搜索结果', async () => {
+    const search = vi.fn(async () => [artist('周杰伦', 'https://img/jay.jpg')])
+    const cover = useDavFolderCover({ search })
+    const d = dir('周杰伦')
+    cover.request(d.href, d.name, '/周杰伦/cover.jpg')
+    expect(cover.covers.get(d.href)?.kind).toBe('local')
+
+    cover.markFailed(d.href)
+    expect(cover.covers.get(d.href)?.state).toBe('none')
+
+    // 解锁后重进目录：不再用坏掉的 cover.jpg，回到联网搜索
+    cover.reset()
+    cover.request(d.href, d.name)
+    await vi.waitFor(() => expect(cover.covers.get(d.href)?.state).toBe('ready'))
+    expect(cover.covers.get(d.href)?.url).toBe('https://img/jay.jpg')
+  })
+
   it('搜索失败降级文件夹图标，且失败结果缓存不重复搜', async () => {
     const search = vi.fn(async () => { throw new Error('offline') })
     const cover = useDavFolderCover({ search })

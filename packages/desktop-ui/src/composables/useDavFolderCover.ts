@@ -1,4 +1,5 @@
-// WebDAV 文件夹封面：目录名通常是歌手名或专辑名，按名字联网取图。
+// WebDAV 文件夹封面：优先用目录自带的 cover.jpg（探测时发现，用户自己的图）；
+// 没有才按目录名（歌手名 / 专辑名）联网取图。
 // 镜像 useDavAudioMeta / useDavMediaWall 的 generation / LRU / 并发骨架；
 // 搜不到 / 网络失败都静默降级为文件夹图标，绝不阻塞浏览。
 import { reactive } from 'vue'
@@ -11,12 +12,16 @@ export interface DavFolderCoverInfo {
   /** pending = 正在搜；ready = 有图；none = 搜不到/失败，显示文件夹图标 */
   state: 'pending' | 'ready' | 'none'
   url?: string
+  /** local = 目录内置 cover.jpg（用户自己的图，比例未知，展示时按 contain 处理） */
+  kind?: 'local'
 }
 
 export interface DavFolderCoverDeps {
   search?: (name: string) => Promise<MusicArtist[]>
   searchSongs?: (keyword: string) => Promise<MusicSong[]>
   imageUrl?: (url: string) => string
+  /** 目录内置封面的展示地址（桌面端 href 要经 /dav 代理拼会话 token） */
+  coverUrl?: (href: string) => string
   cacheKeyOf?: (href: string) => string
 }
 
@@ -134,6 +139,8 @@ function pickAlbumCover(songs: MusicSong[], title: string): string {
 export function useDavFolderCover(deps: DavFolderCoverDeps = {}) {
   const covers = reactive(new Map<string, DavFolderCoverInfo>())
   const names = new Map<string, string>()
+  /** 已锁定的目录内置封面：探测晚于卡片懒加载请求时，线上搜索结果不能把它覆盖掉 */
+  const localPinned = new Set<string>()
   const queue: string[] = []
   /** null 也入缓存：搜不到/加载失败的目录不要每次进目录都重搜 */
   const cache = new Map<string, string | null>()
@@ -153,6 +160,7 @@ export function useDavFolderCover(deps: DavFolderCoverDeps = {}) {
       const href = queue.shift()!
       const name = names.get(href)
       if (!name || !covers.has(href)) continue
+      if (localPinned.has(href)) continue
       const jobGeneration = generation
       active++
       void (async () => {
@@ -191,7 +199,8 @@ export function useDavFolderCover(deps: DavFolderCoverDeps = {}) {
           }
           cache.set(key, url)
         }
-        if (jobGeneration !== generation || !covers.has(href)) return
+        // 已锁定内置封面：迟到的搜索/缓存结果丢弃（图片加载失败会先解锁再降级）
+        if (jobGeneration !== generation || !covers.has(href) || localPinned.has(href)) return
         covers.set(href, url ? { state: 'ready', url } : { state: 'none' })
       })()
         .catch(() => {
@@ -204,8 +213,25 @@ export function useDavFolderCover(deps: DavFolderCoverDeps = {}) {
     }
   }
 
-  const request = (href: string, name: string) => {
-    if (!name || covers.has(href)) return
+  /**
+   * localCoverHref = 目录一级的 cover.jpg（探测时发现）。
+   * 有内置封面就直接用它：用户自己的图优先于联网搜到的歌手头像 / 专辑图；
+   * 每次都按当前会话重新拼地址（不写缓存，代理 token 会变）。
+   */
+  const request = (href: string, name: string, localCoverHref?: string) => {
+    if (!name) return
+    if (localCoverHref) {
+      const url = deps.coverUrl ? deps.coverUrl(localCoverHref) : localCoverHref
+      if (url) {
+        const current = covers.get(href)
+        if (localPinned.has(href) && current?.kind === 'local' && current.url === url) return
+        localPinned.add(href)
+        names.set(href, name)
+        covers.set(href, { state: 'ready', url, kind: 'local' })
+        return
+      }
+    }
+    if (covers.has(href)) return
     names.set(href, name)
     const hit = cache.get(cacheKey(href))
     if (hit !== undefined) {
@@ -217,11 +243,18 @@ export function useDavFolderCover(deps: DavFolderCoverDeps = {}) {
     pump()
   }
 
-  const requestAll = (entries: WebDAVDirEntry[]) => {
-    for (const entry of entries) if (entry.isDir) request(entry.href, entry.name)
+  const requestAll = (entries: WebDAVDirEntry[], localCoverOf?: (entry: WebDAVDirEntry) => string | undefined) => {
+    for (const entry of entries) if (entry.isDir) request(entry.href, entry.name, localCoverOf?.(entry))
   }
 
   const markFailed = (href: string) => {
+    // 内置封面本身坏图：坏的是用户那张图，不是「搜不到」。
+    // 解锁并清掉结论缓存，下次重进目录回退到联网搜索，不能写死 none。
+    if (localPinned.delete(href)) {
+      cache.delete(cacheKey(href))
+      covers.set(href, { state: 'none' })
+      return
+    }
     cache.set(cacheKey(href), null)
     covers.set(href, { state: 'none' })
   }
@@ -230,6 +263,7 @@ export function useDavFolderCover(deps: DavFolderCoverDeps = {}) {
     generation++
     covers.clear()
     names.clear()
+    localPinned.clear()
     queue.length = 0
     // 跨目录缓存保留：切回来直接命中，不重复打音乐接口
   }

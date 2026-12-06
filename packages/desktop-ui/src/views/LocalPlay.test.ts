@@ -446,6 +446,31 @@ describe('LocalPlay WebDAV 账号表单', () => {
     expect(wrapper.text()).toContain('Docs')
   })
 
+  it('文件夹卡片优先用目录内置 cover.jpg（不走联网搜索）', async () => {
+    const xmlRoot = `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">
+    <D:response><D:href>/Movie/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>
+  </D:multistatus>`
+    const xmlMovie = `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">
+    <D:response><D:href>/Movie/a.mp4</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>1</D:getcontentlength></D:prop></D:propstat></D:response>
+    <D:response><D:href>/Movie/cover.jpg</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>1</D:getcontentlength></D:prop></D:propstat></D:response>
+  </D:multistatus>`
+    fake.legacy.respond('zplayer:webdav-media:register', () => ({ ok: true, accId: 'acc1', port: 1234, token: 'tok' }))
+    fake.legacy.respond('zplayer:fetch', (data: any) => {
+      const p = new URL(String(data.url)).pathname
+      if (p.includes('/Movie')) return { statusCode: 207, data: xmlMovie }
+      return { statusCode: 207, data: xmlRoot }
+    })
+    const wrapper = mountPage()
+    await fillDavForm(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    const img = wrapper.find('.dav-card--dir img')
+    expect(img.exists()).toBe(true)
+    expect(decodeURIComponent(img.attributes('src') || '')).toContain('path=/Movie/cover.jpg')
+  })
+
   it('「刷新目录」清掉当前层级及子级的旧缓存', async () => {
     const xmlRoot = `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">
     <D:response><D:href>/TV/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>

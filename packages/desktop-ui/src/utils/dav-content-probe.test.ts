@@ -101,6 +101,25 @@ describe('createVideoProbe', () => {
     const probe = createVideoProbe({ list: makeList(), isCancelled: () => true })
     expect((await probe.probe(['/A'])).get('/A')).toBe('unknown')
   })
+
+  it('目录一级发现 cover.jpg：onCover 立刻回调、onKind 一并带回', async () => {
+    const coverTree: Record<string, any[]> = {
+      '/A': [file('a.mkv'), file('cover.jpg')],
+      '/B': [file('sub', true)],
+      '/B/sub': [file('b.mkv'), file('cover.jpg')],
+    }
+    const covers: Record<string, string> = {}
+    const kinds: Record<string, string | undefined> = {}
+    const probe = createVideoProbe({
+      list: async p => coverTree[p] ?? [],
+      onCover: (root, href) => { covers[root] = href },
+      onKind: (root, _kind, href) => { kinds[root] = href },
+    })
+    await probe.probe(['/A', '/B'])
+    // 输入目录一级的 cover.jpg 立即生效；子目录里的图不算（那是子目录自己的封面）
+    expect(covers).toEqual({ '/A': '/cover.jpg' })
+    expect(kinds).toEqual({ '/A': '/cover.jpg', '/B': undefined })
+  })
 })
 
 describe('probe cache', () => {
@@ -115,5 +134,9 @@ describe('probe cache', () => {
     saveProbeCache('acc1', { '/A': { has: false, at: 1 } })
     expect(readProbeCache('acc1')).toEqual({ '/A': { has: false, at: 1 } })
     expect(readProbeCache('acc2')).toEqual({})
+  })
+  it('内置封面（cover）随结论一起持久化', () => {
+    saveProbeCache('acc1', { '/M': { has: true, kind: 'audio', cover: '/M/cover.jpg', at: 1 } })
+    expect(readProbeCache('acc1')['/M']).toMatchObject({ kind: 'audio', cover: '/M/cover.jpg' })
   })
 })

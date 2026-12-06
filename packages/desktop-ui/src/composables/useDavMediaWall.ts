@@ -1,4 +1,4 @@
-// WebDAV 媒体墙的每卡取图状态机：sidecar → TMDB 海报 → 首帧 → 图标。
+// WebDAV 媒体墙的每卡取图状态机：目录内置封面 → 同级 sidecar → TMDB 海报 → 首帧 → 图标。
 // 所有异步结果都绑定一个 generation，reset（换目录/切 tab）后迟到结果直接丢弃。
 //
 // 缓存：跨目录 LRU（默认 300 条，会话内存）。
@@ -54,15 +54,17 @@ interface CacheEntry {
 
 export function useDavMediaWall(deps: MediaWallDeps): {
   infos: Map<string, WallMediaInfo>
-  request: (video: WebDAVDirEntry, siblings: WebDAVDirEntry[]) => void
-  requestFolder: (entry: WebDAVDirEntry, siblings: WebDAVDirEntry[]) => void
-  requestFolders: (entries: WebDAVDirEntry[], siblings: WebDAVDirEntry[]) => void
+  request: (video: WebDAVDirEntry, siblings: WebDAVDirEntry[], folder?: boolean, insideCover?: WebDAVDirEntry | null) => void
+  requestFolder: (entry: WebDAVDirEntry, siblings: WebDAVDirEntry[], insideCover?: WebDAVDirEntry | null) => void
+  requestFolders: (entries: WebDAVDirEntry[], siblings: WebDAVDirEntry[], insideCoverOf?: (entry: WebDAVDirEntry) => WebDAVDirEntry | null | undefined) => void
   markImageFailed: (href: string) => void
   reset: () => void
   clearCache: () => void
 } {
   const infos = reactive(new Map<string, WallMediaInfo>())
   const meta = new Map<string, MediaMeta>()
+  /** 已锁定的目录内置封面：探测晚于卡片懒加载请求时，线上结果不能把它覆盖掉 */
+  const insidePinned = new Set<string>()
   const tmdbQueue: string[] = []
   const frameQueue: string[] = []
   /** 跨目录缓存（Map 保持插入序 = LRU 序） */
@@ -104,6 +106,8 @@ export function useDavMediaWall(deps: MediaWallDeps): {
   }
 
   const patch = (href: string, value: Partial<WallMediaInfo>) => {
+    // 内置封面已锁定：迟到的 TMDB/抽帧结果一律丢弃（图片加载失败会先解锁再降级）
+    if (insidePinned.has(href)) return
     const current = infos.get(href)
     if (!current) return
     const next = { ...current, ...value }
@@ -218,11 +222,36 @@ export function useDavMediaWall(deps: MediaWallDeps): {
     }
   }
 
-  const request = (video: WebDAVDirEntry, siblings: WebDAVDirEntry[], folder = false) => {
+  const request = (
+    video: WebDAVDirEntry,
+    siblings: WebDAVDirEntry[],
+    folder = false,
+    insideCover: WebDAVDirEntry | null = null,
+  ) => {
     const href = video.href
+    const parsed = parseMediaName(video.name)
+
+    // 目录自带的 cover.jpg（探测发现）：用户自己的图优先于同级 sidecar / TMDB 海报。
+    // 探测结果可能晚于卡片的懒加载请求（此时 TMDB 已在路上甚至已出图）：内置封面仍要锁定，
+    // 由 insidePinned 把迟到的线上结果丢弃。
+    if (insideCover) {
+      const current = infos.get(href)
+      if (insidePinned.has(href) && current?.sourceHref === insideCover.href) return
+      meta.set(href, { video, title: parsed.title, year: parsed.year, folder })
+      insidePinned.add(href)
+      infos.set(href, {
+        state: 'ready',
+        imageUrl: deps.proxyUrl(insideCover.href),
+        imageKind: 'sidecar',
+        sourceHref: insideCover.href,
+        year: parsed.year,
+      })
+      cacheSet(href, infos.get(href)!)
+      return
+    }
+
     if (infos.has(href)) return
 
-    const parsed = parseMediaName(video.name)
     meta.set(href, { video, title: parsed.title, year: parsed.year, folder })
 
     // 命中跨目录缓存：直接复用结论，不再发请求 / 不再抽帧
@@ -261,6 +290,8 @@ export function useDavMediaWall(deps: MediaWallDeps): {
   const markImageFailed = (href: string) => {
     const info = infos.get(href)
     if (!info || info.state === 'icon') return
+    // 内置封面本身坏图：解锁，让降级链（TMDB → 抽帧）重新接管
+    insidePinned.delete(href)
     if (info.imageKind === 'poster') {
       enqueueFrameOrIcon(href)
       return
@@ -279,6 +310,7 @@ export function useDavMediaWall(deps: MediaWallDeps): {
     generation++
     infos.clear()
     meta.clear()
+    insidePinned.clear()
     tmdbQueue.length = 0
     frameQueue.length = 0
     // 跨目录缓存保留：切目录再回来直接命中，不用重抽帧
@@ -288,9 +320,14 @@ export function useDavMediaWall(deps: MediaWallDeps): {
     cache.clear()
   }
 
-  const requestFolder = (entry: WebDAVDirEntry, siblings: WebDAVDirEntry[]) => request(entry, siblings, true)
-  const requestFolders = (entries: WebDAVDirEntry[], siblings: WebDAVDirEntry[]) => {
-    for (const entry of entries) requestFolder(entry, siblings)
+  const requestFolder = (entry: WebDAVDirEntry, siblings: WebDAVDirEntry[], insideCover?: WebDAVDirEntry | null) =>
+    request(entry, siblings, true, insideCover)
+  const requestFolders = (
+    entries: WebDAVDirEntry[],
+    siblings: WebDAVDirEntry[],
+    insideCoverOf?: (entry: WebDAVDirEntry) => WebDAVDirEntry | null | undefined,
+  ) => {
+    for (const entry of entries) requestFolder(entry, siblings, insideCoverOf?.(entry))
   }
 
   return { infos, request, requestFolder, requestFolders, markImageFailed, reset, clearCache }

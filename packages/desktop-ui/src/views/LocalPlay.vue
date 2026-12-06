@@ -444,10 +444,36 @@ const davThumbs = useDavImageThumbs({
   cacheKeyOf: href => `${davActive.value?.accId || ''}:${href}`,
 })
 
-/** 文件夹封面：目录名即歌手名，按名字联网搜歌手头像；不进目录、不额外 PROPFIND */
+/** 文件夹封面：优先目录内置 cover.jpg（探测时发现），没有才按目录名联网搜歌手头像 */
 const davFolderCover = useDavFolderCover({
   cacheKeyOf: href => `${davActive.value?.accId || ''}:${href}`,
+  coverUrl: (href) => {
+    const acc = davActive.value
+    return acc ? davProxyUrl(acc, href) : href
+  },
 })
+
+/**
+ * 目录一级的内置封面（cover.jpg / folder.jpg / poster.jpg）：探测列目录时顺带发现，
+ * 文件夹卡片第一优先级用它；值为封面文件条目，href 拼 /dav 代理即可取图。
+ */
+const davInsideCovers = ref(new Map<string, WebDAVDirEntry>())
+
+function insideCoverOf(entry: WebDAVDirEntry): WebDAVDirEntry | undefined {
+  return davInsideCovers.value.get(entry.href)
+}
+
+/** 探测只回 href，卡片需要条目形态（name 仅作提示，不参与取图） */
+function insideCoverEntry(href: string): WebDAVDirEntry {
+  return { href, name: href.split('/').filter(Boolean).pop() || href, isDir: false }
+}
+
+/** 整体换新 Map 触发更新（与 davDirKinds 同一约定） */
+function rememberInsideCover(dirHref: string, coverHref: string) {
+  const next = new Map(davInsideCovers.value)
+  next.set(dirHref, insideCoverEntry(coverHref))
+  davInsideCovers.value = next
+}
 
 function davFolderName(path: string): string {
   return path.replace(/^\/+|\/+$/g, '').split('/').pop() || ''
@@ -478,17 +504,43 @@ function folderCoverOf(entry: WebDAVDirEntry): DavFolderCoverInfo | undefined {
   return {
     state: info.state === 'ready' ? 'ready' : info.state === 'pending' ? 'pending' : 'none',
     url: info.imageUrl,
+    // 媒体墙里目录内置封面也记成 sidecar（用户自己的图，展示时不裁切）
+    kind: info.imageKind === 'sidecar' ? 'local' : undefined,
   }
 }
 
+/** 单个目录取封面：有目录内置 cover.jpg 就优先用它，否则视频→TMDB、音乐→歌手头像 */
+function requestDirCover(entry: WebDAVDirEntry) {
+  const inside = insideCoverOf(entry)
+  if (isVideoDir(entry)) davWall.requestFolder(entry, davEntries.value, inside)
+  else davFolderCover.request(entry.href, entry.name, inside?.href)
+}
+
+/** 两条管线都先看目录内置封面：有 cover.jpg 就不再联网取图 */
 function requestDavFolderCovers(entries: WebDAVDirEntry[]) {
-  const videoDirs = entries.filter(e => e.isDir && isVideoDir(e))
-  const audioDirs = entries.filter(e => e.isDir && !isVideoDir(e))
-  davWall.requestFolders(videoDirs, entries)
-  davFolderCover.requestAll(audioDirs)
+  for (const entry of entries) if (entry.isDir) requestDirCover(entry)
+}
+
+/**
+ * 探测刚列出某个目录时立刻把 cover.jpg 用上：此时内容类型（video/audio）可能还没探明，
+ * 两条管线都喂同一张内置封面，先到者定图；后续 requestDavFolderCovers 会因已就绪直接跳过。
+ */
+function applyInsideCover(dirHref: string, coverHref: string) {
+  rememberInsideCover(dirHref, coverHref)
+  const dir = davEntries.value.find(e => e.isDir && e.href === dirHref)
+  if (!dir) return
+  const cover = insideCoverEntry(coverHref)
+  davWall.requestFolder(dir, davEntries.value, cover)
+  davFolderCover.request(dir.href, dir.name, coverHref)
 }
 
 function onDavFolderImageError(entry: WebDAVDirEntry) {
+  // 坏的是目录自带 cover.jpg：摘掉它，否则每次重进目录都会再挂同一张坏图
+  if (davInsideCovers.value.has(entry.href)) {
+    const next = new Map(davInsideCovers.value)
+    next.delete(entry.href)
+    davInsideCovers.value = next
+  }
   if (isVideoDir(entry)) davWall.markImageFailed(entry.href)
   else davFolderCover.markFailed(entry.href)
 }
@@ -710,6 +762,7 @@ async function submitDavAccount() {
     davThumbs.reset()
     davHiddenDirs.value = new Set()
     davDirKinds.value = new Map()
+    davInsideCovers.value = new Map()
     davEntries.value = entries
     davPath.value = '/'
     closeDavForm()
@@ -763,6 +816,7 @@ function startDavProbe(
   const cached = readProbeCache(acc.accId)
   const hidden = new Set(davHiddenDirs.value)
   const kinds = new Map(davDirKinds.value)
+  const covers = new Map<string, WebDAVDirEntry>()
   const cachedDirs: WebDAVDirEntry[] = []
   const pending: string[] = []
   for (const dir of dirs) {
@@ -771,6 +825,7 @@ function startDavProbe(
       if (hit.has === false) hidden.add(dir.href)
       else hidden.delete(dir.href)
       if (hit.kind) kinds.set(dir.href, hit.kind)
+      if (hit.cover) covers.set(dir.href, insideCoverEntry(hit.cover))
       cachedDirs.push(dir)
       continue
     }
@@ -778,21 +833,33 @@ function startDavProbe(
   }
   davHiddenDirs.value = hidden
   davDirKinds.value = kinds
-  // 缓存命中的目录类型已知：立刻按类型取封面（视频→TMDB，音乐→歌手头像）
+  davInsideCovers.value = covers
+  // 缓存命中的目录类型与内置封面已知：立刻出图（有 cover.jpg 优先，否则视频→TMDB，音乐→歌手头像）
   requestDavFolderCovers(cachedDirs)
   if (!pending.length) return
 
   const inFlightKinds = new Map<string, DavDirKind>()
+  const inFlightCovers = new Map<string, string>()
   const probe = createVideoProbe({
     list: path => listWebDAVDir({ ...config, remotePath: path }),
     isCancelled: () => probeGen !== davProbeGen,
-    onKind: (root, kind) => { inFlightKinds.set(root, kind) },
+    onKind: (root, kind, coverHref) => {
+      inFlightKinds.set(root, kind)
+      if (coverHref) inFlightCovers.set(root, coverHref)
+    },
+    // 目录一级刚列出来就先把 cover.jpg 用上，不等整棵子树探完
+    onCover: (root, coverHref) => {
+      if (probeGen !== davProbeGen) return
+      inFlightCovers.set(root, coverHref)
+      applyInsideCover(root, coverHref)
+    },
   })
   const pendingEntries = dirs.filter(e => pending.includes(e.href))
   void probe.probe(pending).then((result) => {
     if (probeGen !== davProbeGen) return
     const nextHidden = new Set(davHiddenDirs.value)
     const nextKinds = new Map(davDirKinds.value)
+    const nextCovers = new Map<string, WebDAVDirEntry>()
     const nextCache = { ...readProbeCache(acc.accId) }
     const at = Date.now()
     for (const [path, state] of result) {
@@ -801,9 +868,13 @@ function startDavProbe(
       const kind = inFlightKinds.get(path)
       if (kind) nextKinds.set(path, kind)
       else nextKinds.delete(path)
+      const cover = inFlightCovers.get(path)
+      if (cover) nextCovers.set(path, insideCoverEntry(cover))
       const has: boolean | null = state === 'has' ? true : state === 'none' ? false : null
-      nextCache[path] = { has, kind, at }
+      nextCache[path] = { has, kind, cover, at }
     }
+    // 本轮只回填本次探测的目录：其余（缓存命中 / 更早浏览）保持原样
+    davInsideCovers.value = new Map([...davInsideCovers.value, ...nextCovers])
     davHiddenDirs.value = nextHidden
     davDirKinds.value = nextKinds
     saveProbeCache(acc.accId, nextCache)
@@ -828,6 +899,7 @@ async function browseDav(path: string, opts: { forceProbe?: boolean } = {}) {
   davThumbs.reset()
   davHiddenDirs.value = new Set()
   davDirKinds.value = new Map()
+  davInsideCovers.value = new Map()
   davLoading.value = true
   davHint.value = ''
   try {
@@ -933,6 +1005,7 @@ watch(tab, (t) => {
     davFolderCover.reset()
     davThumbs.reset()
     davDirKinds.value = new Map()
+    davInsideCovers.value = new Map()
     davSeriesOpen.value = null
     return
   }
@@ -1374,7 +1447,7 @@ onUnmounted(() => {
               :entry="e"
               kind="dir"
               :folder-cover="folderCoverOf(e)"
-              @request="isVideoDir(e) ? davWall.requestFolder(e, davEntries) : davFolderCover.request(e.href, e.name)"
+              @request="requestDirCover(e)"
               @image-error="onDavFolderImageError(e)"
               @open="browseDav(e.href)"
             />

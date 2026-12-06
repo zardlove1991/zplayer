@@ -1,6 +1,6 @@
 // 文件名解析与 sidecar 选择：媒体墙取图的第一级判据。
 import { describe, expect, it } from 'vitest'
-import { isThumbableVideo, parseAudioName, parseMediaName, pickSidecarImage, pickSidecarLrc } from './dav-media'
+import { isThumbableVideo, parseAudioName, parseMediaName, pickFolderInsideCover, pickSidecarImage, pickSidecarLrc } from './dav-media'
 
 const entry = (name: string, isDir = false) => ({
   href: `/${name}`, name, isDir,
@@ -82,6 +82,22 @@ describe('sidecar', () => {
   it('同名主体 + 后缀装饰（movie-poster / movie.fanart）', () => {
     expect(pickSidecarImage('movie.mkv', [entry('movie-poster.jpg')])?.name).toBe('movie-poster.jpg')
     expect(pickSidecarImage('movie.mkv', [entry('movie.fanart.jpg')])?.name).toBe('movie.fanart.jpg')
+  })
+})
+
+describe('目录内置封面', () => {
+  it('cover.jpg 优先，且大小写不敏感', () => {
+    expect(pickFolderInsideCover([entry('Cover.JPG'), entry('song.flac')])?.name).toBe('Cover.JPG')
+  })
+  it('cover 优先于 folder/poster/front（Kodi/Emby 命名兜底）', () => {
+    const files = [entry('front.jpg'), entry('poster.png'), entry('folder.webp'), entry('cover.jpeg')]
+    expect(pickFolderInsideCover(files)?.name).toBe('cover.jpeg')
+    expect(pickFolderInsideCover(files.filter(f => f.name !== 'cover.jpeg'))?.name).toBe('folder.webp')
+  })
+  it('同主体不同格式按扩展名顺序；跳过目录与不认识的图', () => {
+    expect(pickFolderInsideCover([entry('cover.webp'), entry('cover.jpg'), { ...entry('cover.png'), isDir: true }])?.name)
+      .toBe('cover.jpg')
+    expect(pickFolderInsideCover([entry('fanart.jpg'), entry('note.txt')])).toBeNull()
   })
 })
 

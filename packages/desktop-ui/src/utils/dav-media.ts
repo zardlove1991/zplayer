@@ -207,6 +207,31 @@ function decoratedBaseOf(name: string): { base: string, decor: string } | null {
   return { base: stem.slice(0, m.index).replace(/[-_.\s]+$/, ''), decor: m[1] }
 }
 
+/** 目录内置封面的文件名优先级：cover 最高，兼容 Kodi/Emby 的 folder/poster/front。 */
+const FOLDER_COVER_STEMS = ['cover', 'folder', 'poster', 'front']
+/** 同名的多张图格式优先级（jpeg 与 jpg 等同，按扩展名顺序取第一张）。 */
+const FOLDER_COVER_EXTS = ['.jpg', '.jpeg', '.png', '.webp']
+
+/**
+ * 目录一级内置的封面图（NAS 刮削器或用户手动放的 cover.jpg）。
+ * 这是文件夹卡片的第一优先级：有它就不必联网搜歌手头像 / TMDB 海报。
+ * 只认目录直属文件、不递归；没有返回 null。
+ */
+export function pickFolderInsideCover(entries: WebDAVDirEntry[]): WebDAVDirEntry | null {
+  let best: { entry: WebDAVDirEntry, rank: number } | null = null
+  for (const entry of entries) {
+    if (entry.isDir) continue
+    const name = entry.name.toLowerCase()
+    const stemRank = FOLDER_COVER_STEMS.indexOf(stemOf(name))
+    if (stemRank < 0) continue
+    const extRank = FOLDER_COVER_EXTS.indexOf(extensionOf(name))
+    if (extRank < 0) continue
+    const rank = stemRank * FOLDER_COVER_EXTS.length + extRank
+    if (!best || rank < best.rank) best = { entry, rank }
+  }
+  return best?.entry ?? null
+}
+
 /**
  * 同一目录里为视频找封面图：同名图 → 刮削器命名图 → 最长前缀 → 解析片名 → poster/folder/cover。
  * 只认图片扩展名、跳过目录项；返回条目本身（href 可直接拼流代理 URL）。

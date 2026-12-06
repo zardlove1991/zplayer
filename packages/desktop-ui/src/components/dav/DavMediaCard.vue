@@ -113,8 +113,11 @@ const showSkeleton = computed(() => {
   if (props.kind === 'image') return !srcFailed.value
   return props.folderCover?.state === 'pending'
 })
-/** sidecar 是用户自己的图（比例未知）：模糊背景 + 完整前景，绝不裁切内容。 */
-const isSidecar = computed(() => props.info?.imageKind === 'sidecar' || props.audioInfo?.coverKind === 'sidecar')
+/** sidecar / 目录内置封面都是用户自己的图（比例未知）：模糊背景 + 完整前景，绝不裁切内容。 */
+const isSidecar = computed(() =>
+  props.info?.imageKind === 'sidecar'
+  || props.audioInfo?.coverKind === 'sidecar'
+  || props.folderCover?.kind === 'local')
 const imageUrl = computed(() => {
   if (props.kind === 'video') return props.info?.imageUrl || ''
   if (props.kind === 'audio') return props.audioInfo?.coverUrl || ''

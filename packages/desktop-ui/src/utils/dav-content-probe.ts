@@ -1,6 +1,7 @@
 // WebDAV 空目录探测：递归确认目录内是否有视频，限深、限次、可取消。
 // 判定必须是 fail-open：只有「深度/预算内完整枚举且无视频」才返回 none，
 // 任何不确定（深度截断、预算耗尽、出错、取消）都是 unknown（保留显示）。
+import { pickFolderInsideCover } from './dav-media'
 import { WEBDAV_AUDIO_EXTENSIONS, WEBDAV_VIDEO_EXTENSIONS } from './webdav'
 
 export type DavVideoState = 'has' | 'none' | 'unknown'
@@ -16,15 +17,17 @@ export interface VideoProbeOptions {
   totalBudget?: number    // 120
   concurrency?: number    // 3
   isCancelled?: () => boolean
-  /** 每个输入目录得出内容类型后回调（递归子目录的内容也计入） */
-  onKind?: (root: string, kind: DavDirKind) => void
+  /** 每个输入目录得出内容类型后回调（递归子目录的内容也计入），第三参是目录一级的 cover.jpg */
+  onKind?: (root: string, kind: DavDirKind, coverHref?: string) => void
+  /** 目录一级列出后立刻回调内置封面（不等递归探测结束），让卡片尽早出图 */
+  onCover?: (root: string, coverHref: string) => void
 }
 
-export interface DavProbeCacheEntry { has: boolean | null; kind?: DavDirKind; at: number }
+export interface DavProbeCacheEntry { has: boolean | null; kind?: DavDirKind; /** 目录一级内置封面（cover.jpg 等）的相对路径 */ cover?: string; at: number }
 
-// v3：在 v2「有没有可播内容」基础上记录 video/audio 类型，供文件夹封面分流；
-// 旧结论没有 kind，换 key 让它们整体重探一次。
-export const DAV_PROBE_CACHE_KEY = 'zplayer:dav:dir-videos:v3'
+// v4：在 v3「有没有可播内容 + 内容类型」基础上记录目录内置封面（cover.jpg），
+// 旧结论没有 cover，换 key 让它们重探一次。
+export const DAV_PROBE_CACHE_KEY = 'zplayer:dav:dir-videos:v4'
 export const PROBE_NONE_TTL_MS = 86_400_000
 export const PROBE_UNKNOWN_TTL_MS = 600_000
 
@@ -35,6 +38,8 @@ interface RootState {
   /** 递归枚举到的视频/音乐内容，用来决定文件夹封面源 */
   hasVideo: boolean
   hasAudio: boolean
+  /** 目录一级的内置封面（cover.jpg 等），随「内容类型」一起回给调用方 */
+  coverHref?: string
   /** 该输入目录尚未完成的探测任务数（含排队与执行中）。 */
   open: number
   /** 该输入目录已消耗的 PROPFIND 次数。 */
@@ -110,7 +115,7 @@ export function createVideoProbe(opts: VideoProbeOptions): {
             : st.hasVideo ? 'video'
               : st.hasAudio ? 'audio'
                 : state === 'unknown' ? 'unknown' : 'none'
-          opts.onKind?.(root, kind)
+          opts.onKind?.(root, kind, st.coverHref)
         }
 
         const settle = () => {
@@ -147,6 +152,15 @@ export function createVideoProbe(opts: VideoProbeOptions): {
               return
             }
             if (st.result) return
+            // 输入目录自身（depth 0）列出时顺带记下内置封面：卡片优先用 cover.jpg，
+            // 不再联网搜歌手头像 / TMDB 海报。只认目录一级，子目录的图不参与。
+            if (task.depth === 0) {
+              const cover = pickFolderInsideCover(entries)
+              if (cover) {
+                st.coverHref = cover.href
+                opts.onCover?.(task.root, cover.href)
+              }
+            }
             const kind = playableKindOf(entries)
             st.hasVideo ||= kind.video
             st.hasAudio ||= kind.audio

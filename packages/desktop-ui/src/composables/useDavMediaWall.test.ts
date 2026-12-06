@@ -42,6 +42,54 @@ describe('useDavMediaWall', () => {
     expect(extractFrame).not.toHaveBeenCalled()
   })
 
+  it('目录内置 cover.jpg 最优先：不查 TMDB、不抽帧，且按 sidecar 展示', async () => {
+    const folder = { href: '/剑来/', name: '剑来', isDir: true } as any
+    const inside = { href: '/剑来/cover.jpg', name: 'cover.jpg', isDir: false } as any
+    const tmdb = vi.fn()
+    const extractFrame = vi.fn()
+    const wall = useDavMediaWall({ proxyUrl: p => `proxy:${p}`, getApiKey: () => 'k', tmdb, extractFrame })
+    wall.requestFolder(folder, [], inside)
+    expect(wall.infos.get(folder.href)).toMatchObject({
+      state: 'ready',
+      imageKind: 'sidecar',
+      imageUrl: 'proxy:/剑来/cover.jpg',
+      sourceHref: '/剑来/cover.jpg',
+    })
+    expect(tmdb).not.toHaveBeenCalled()
+    expect(extractFrame).not.toHaveBeenCalled()
+  })
+
+  it('目录内置封面优先于同级 sidecar', () => {
+    const folder = { href: '/剑来/', name: '剑来', isDir: true } as any
+    const sibling = { href: '/剑来.jpg', name: '剑来.jpg', isDir: false } as any
+    const inside = { href: '/剑来/cover.jpg', name: 'cover.jpg', isDir: false } as any
+    const wall = useDavMediaWall({ proxyUrl: p => `proxy:${p}`, getApiKey: () => '', extractFrame: async () => null })
+    wall.requestFolders([folder], [folder, sibling], () => inside)
+    expect(wall.infos.get(folder.href)?.imageUrl).toBe('proxy:/剑来/cover.jpg')
+  })
+
+  it('内置封面晚于 TMDB：锁定后迟到的线上结果不覆盖，改走内置', async () => {
+    const folder = { href: '/剑来/', name: '剑来', isDir: true } as any
+    const inside = { href: '/剑来/cover.jpg', name: 'cover.jpg', isDir: false } as any
+    let resolveTmdb!: (v: any) => void
+    const wall = useDavMediaWall({
+      proxyUrl: p => `proxy:${p}`,
+      getApiKey: () => 'k',
+      tmdb: () => new Promise(r => { resolveTmdb = r }),
+    })
+    wall.requestFolder(folder, [])
+    expect(wall.infos.get(folder.href)?.state).toBe('pending')
+
+    // 探测晚到：内置封面接管
+    wall.requestFolder(folder, [], inside)
+    expect(wall.infos.get(folder.href)?.imageUrl).toBe('proxy:/剑来/cover.jpg')
+
+    // TMDB 结果迟到：不能把内置封面顶掉
+    resolveTmdb({ posterUrl: 'https://image.tmdb.org/t/p/w185/x.jpg' })
+    await flush()
+    expect(wall.infos.get(folder.href)).toMatchObject({ imageKind: 'sidecar', imageUrl: 'proxy:/剑来/cover.jpg' })
+  })
+
   it('目录封面命中 TMDB：海报可用', async () => {
     const folder = { href: '/剑来/', name: '剑来', isDir: true } as any
     const wall = useDavMediaWall({
