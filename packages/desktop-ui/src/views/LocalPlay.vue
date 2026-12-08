@@ -2,12 +2,14 @@
 // 本地播放（三 tab）：本地文件 / WebDAV 网盘 / 网盘文件
 // 本地与 WebDAV 走主进程 127.0.0.1 流服务（<video> 带不了 Authorization）；
 // 网盘文件由 DriveTab 注册带 Cookie 的媒体代理。视觉稿：zplayer.pen 本地播放两帧。
+import type { Component } from 'vue'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import {
   AlertCircleOutline,
   AddOutline,
   ChevronBackOutline,
   CloudOutline,
+  CreateOutline,
   EyeOffOutline,
   EyeOutline,
   FilmOutline,
@@ -15,11 +17,14 @@ import {
   FolderOutline,
   GridOutline,
   ListOutline,
-  LockClosedOutline,
   MusicalNotesOutline,
   RefreshOutline,
+  ScanOutline,
   SearchOutline,
   ServerOutline,
+  ShieldCheckmarkOutline,
+  TimeOutline,
+  TvOutline,
   VideocamOutline,
 } from '@vicons/ionicons5'
 import type { WebDAVConfig } from '@zplayer/shared/core'
@@ -54,7 +59,7 @@ import DavMediaCard from '@/components/dav/DavMediaCard.vue'
 import DavImageViewer from '@/components/dav/DavImageViewer.vue'
 import DavThumbImg from '@/components/dav/DavThumbImg.vue'
 import DavEpisodePicker from '@/components/dav/DavEpisodePicker.vue'
-import { groupDavVideos, sortDavEntries, type DavSeries } from '@/utils/dav-group'
+import { groupDavVideos, naturalCompare, sortDavEntries, type DavSeries } from '@/utils/dav-group'
 import LocalPlayerStage from '@/components/local/LocalPlayerStage.vue'
 import type { MusicSong } from '@zplayer/shared/music'
 import { getDesktopPlatform } from '@/platform/current'
@@ -68,6 +73,8 @@ interface LocalFile {
 }
 
 const tab = ref<'local' | 'webdav' | 'drive'>('local')
+/** 播放进度落盘后自增：让「最近播放」与卡片进度条在播放中也能刷新（5s 一次） */
+const davResumeVersion = ref(0)
 
 /** 播放源：统一交给 LocalPlayerStage（内置 DPlayer；HLS 由 loader 内部 hls.js 接管） */
 // source 决定播放区归属：三个 tab 共用 current，必须按 source 门控，否则跨 tab 串画面
@@ -113,6 +120,7 @@ function onVideoTimeUpdate(video: HTMLVideoElement) {
   if (now - lastSaveAt < 5000) return // 5s 节流（与 Player.persistProgress 同节奏）
   lastSaveAt = now
   saveResume(resumeKey, video.currentTime || 0, video.duration || 0)
+  if (resumeKey.startsWith('dav:')) davResumeVersion.value++
 }
 
 /** 换视频 / 关页前冲刷：节流窗口内的最后几秒不丢（Player.vue onUnmounted 保存同款兜底）。 */
@@ -345,13 +353,163 @@ function davMatchFilter(name: string): boolean {
   if (!kw) return true
   return name.toLowerCase().includes(kw)
 }
-const davFilteredDirs = computed(() => davVisibleDirEntries.value.filter(e => davMatchFilter(e.name)))
-const davFilteredAudio = computed(() => davAudioEntries.value.filter(e => davMatchFilter(e.name)))
-const davFilteredImages = computed(() => davImageEntries.value.filter(e => davMatchFilter(e.name)))
-const davFilteredVideos = computed(() => davVideoEntries.value.filter(e => davMatchFilter(e.name)))
-const davFilteredSeries = computed(() => davVideoSeries.value.filter(g =>
-  davMatchFilter(g.title) || g.files.some(f => davMatchFilter(f.name)),
+
+// ─── 媒体类型筛选（左栏「快捷媒体目录」与类型 chips 共用同一状态）───
+// 设计稿左栏区分「电影与视频 / 剧集·番剧」，chips 只分「视频」；因此状态比 chips 更细。
+type DavKindFilter = 'all' | 'video' | 'movie' | 'series' | 'audio' | 'dir' | 'image' | 'recent'
+const davKindFilter = ref<DavKindFilter>('all')
+/** 目录内排序：设计稿默认按名称；大小排序在混合大文件目录里更好用 */
+const davSort = ref<'name' | 'size'>('name')
+
+const davMovieGroups = computed(() => davVideoSeries.value.filter(g => !g.isSeries))
+const davSeriesGroups = computed(() => davVideoSeries.value.filter(g => g.isSeries))
+
+/** 进度快照：一次解析 localStorage，卡片进度/最近播放共用（避免每张卡各 parse 一遍） */
+const davResumeMapSnapshot = computed(() => {
+  // 依赖播放状态、目录条目与进度落盘版本：切集/换目录/播放中都能刷新
+  void davPlayingHref.value
+  void davEntries.value
+  void davResumeVersion.value
+  return loadResumeMap()
+})
+
+/** 最近播放：当前账号下有播放进度的视频组（进度按「accId + 相对路径」存在 localStorage） */
+const davRecentGroups = computed(() => {
+  const acc = davActive.value
+  if (!acc) return []
+  const prefix = `dav:${acc.accId}:`
+  const replayed = new Set<string>()
+  for (const [key, entry] of Object.entries(davResumeMapSnapshot.value)) {
+    if (key.startsWith(prefix) && entry.time > 5) replayed.add(key.slice(prefix.length))
+  }
+  return davVideoSeries.value.filter(g => g.files.some(f => replayed.has(f.href.replace(/\/+$/, ''))))
+})
+
+const davSeriesBase = computed<DavSeries[]>(() => {
+  switch (davKindFilter.value) {
+    case 'all':
+    case 'video': return davVideoSeries.value
+    case 'movie': return davMovieGroups.value
+    case 'series': return davSeriesGroups.value
+    case 'recent': return davRecentGroups.value
+    default: return []
+  }
+})
+const davShowsDirs = computed(() => davKindFilter.value === 'all' || davKindFilter.value === 'dir')
+const davShowsAudio = computed(() => davKindFilter.value === 'all' || davKindFilter.value === 'audio')
+const davShowsImages = computed(() => davKindFilter.value === 'all' || davKindFilter.value === 'image')
+
+/** 按当前排序策略排一批条目（名称自然序 / 大小降序） */
+function sortDavByMode<T extends { name: string, size?: number }>(list: T[]): T[] {
+  if (davSort.value !== 'size') return [...list].sort((a, b) => naturalCompare(a.name, b.name))
+  return [...list].sort((a, b) => (b.size || 0) - (a.size || 0))
+}
+
+const davFilteredDirs = computed(() => sortDavByMode(
+  (davShowsDirs.value ? davVisibleDirEntries.value : []).filter(e => davMatchFilter(e.name)),
 ))
+const davFilteredAudio = computed(() => sortDavByMode(
+  (davShowsAudio.value ? davAudioEntries.value : []).filter(e => davMatchFilter(e.name)),
+))
+const davFilteredImages = computed(() => sortDavByMode(
+  (davShowsImages.value ? davImageEntries.value : []).filter(e => davMatchFilter(e.name)),
+))
+const davFilteredSeries = computed(() => {
+  const list = davSeriesBase.value.filter(g =>
+    davMatchFilter(g.title) || g.files.some(f => davMatchFilter(f.name)),
+  )
+  if (davSort.value === 'size') return [...list].sort((a, b) => b.totalSize - a.totalSize)
+  return [...list].sort((a, b) => naturalCompare(a.title, b.title))
+})
+
+/** 左栏「快捷媒体目录」：图标 / 数量按当前目录实时统计 */
+const davQuickLibraries = computed<{
+  key: DavKindFilter
+  label: string
+  icon: Component
+  count: number
+  unit: string
+}[]>(() => [
+  {
+    key: 'all',
+    label: '全部媒体',
+    icon: GridOutline,
+    count: davVisibleDirEntries.value.length + davVideoSeries.value.length + davAudioEntries.value.length + davImageEntries.value.length,
+    unit: '项',
+  },
+  { key: 'movie', label: '电影与视频', icon: FilmOutline, count: davMovieGroups.value.length, unit: '部' },
+  { key: 'series', label: '剧集 / 番剧', icon: TvOutline, count: davSeriesGroups.value.length, unit: '季' },
+  { key: 'audio', label: '音乐曲库', icon: MusicalNotesOutline, count: davAudioEntries.value.length, unit: '项' },
+  { key: 'recent', label: '最近播放', icon: TimeOutline, count: davRecentGroups.value.length, unit: '项' },
+])
+
+/** 类型 chips（设计稿：全部 / 视频 / 音乐 / 文件夹；目录里有图片时追加「图片」） */
+const davTypeChips = computed<{ key: DavKindFilter, label: string, count: number }[]>(() => {
+  const chips: { key: DavKindFilter, label: string, count: number }[] = [
+    {
+      key: 'all',
+      label: '全部',
+      count: davVisibleDirEntries.value.length + davVideoSeries.value.length + davAudioEntries.value.length + davImageEntries.value.length,
+    },
+    { key: 'video', label: '视频', count: davVideoSeries.value.length },
+    { key: 'audio', label: '音乐', count: davAudioEntries.value.length },
+    { key: 'dir', label: '文件夹', count: davVisibleDirEntries.value.length },
+  ]
+  if (davImageEntries.value.length) chips.push({ key: 'image', label: '图片', count: davImageEntries.value.length })
+  return chips
+})
+
+/** chip 高亮：左栏选了更细的 movie/series/recent 时，「视频」chip 也算选中 */
+function isDavChipActive(key: DavKindFilter): boolean {
+  if (key === 'video') return ['video', 'movie', 'series', 'recent'].includes(davKindFilter.value)
+  return davKindFilter.value === key
+}
+
+/** 已挂载路径：账号远程根；进入子目录后再补一条当前目录（根目录下 '/' 与远程根是同一处，不重复列） */
+const davMountedPaths = computed(() => {
+  const root = (davActive.value?.remotePath || '/').replace(/\/+$/, '') || '/'
+  return davPath.value === '/' ? [root] : [root, davPath.value]
+})
+
+/** 当前目录体积构成（左栏存储摘要；根目录也能看到各类型占比） */
+const davDirStats = computed(() => {
+  let video = 0
+  let audio = 0
+  let other = 0
+  for (const entry of davEntries.value) {
+    if (entry.isDir) continue
+    const bytes = entry.size || 0
+    const ext = davExtOf(entry.name)
+    if (WEBDAV_VIDEO_EXTENSIONS.has(ext)) video += bytes
+    else if (WEBDAV_AUDIO_EXTENSIONS.has(ext)) audio += bytes
+    else other += bytes
+  }
+  const total = video + audio + other
+  const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0)
+  return { video, audio, other, total, videoPct: pct(video), audioPct: pct(audio), otherPct: 100 - pct(video) - pct(audio) }
+})
+
+/** 剧集卡进度条：每个分组取组内文件已存进度的最大值（0 表示没看过，不建条目） */
+const davSeriesProgress = computed(() => {
+  const acc = davActive.value
+  const out = new Map<string, number>()
+  if (!acc) return out
+  const map = davResumeMapSnapshot.value
+  for (const group of davVideoSeries.value) {
+    let best = 0
+    for (const file of group.files) {
+      const saved = map[`dav:${acc.accId}:${file.href.replace(/\/+$/, '')}`]
+      if (saved?.duration && saved.time > 5) {
+        best = Math.max(best, Math.min(100, (saved.time / saved.duration) * 100))
+      }
+    }
+    if (best > 0) out.set(group.key, best)
+  }
+  return out
+})
+
+/** 账号条序号（设计稿的 1 号徽标） */
+const davActiveIndex = computed(() => Math.max(0, davAccounts.value.findIndex(a => a.accId === davActiveId.value)) + 1)
 
 /** 面包屑：每一段都能点回去 */
 const davCrumbs = computed(() => {
@@ -1249,43 +1407,47 @@ onUnmounted(() => {
       </aside>
     </div>
 
-    <!-- ═══ WebDAV：账号 / 浏览 + 播放 / 账户信息 ═══ -->
+    <!-- ═══ WebDAV：左轨（账号 / 快捷目录 / 存储）+ 右侧账号条 & 媒体浏览 ═══ -->
     <div v-else-if="tab === 'webdav'" class="lp-dav">
-      <aside class="lp-panel lp-accounts">
-        <div class="lp-panel-head">
-          <div class="lp-panel-title">
+      <aside class="lp-rail">
+        <div class="lp-rail-head">
+          <span class="lp-rail-title">
             网盘账号
             <span v-if="davAccounts.length" class="lp-count">{{ davAccounts.length }}</span>
-          </div>
-          <button class="lp-icon-btn" title="添加账号" @click="openDavForm">
-            <component :is="AddOutline" class="lp-icon" />
+          </span>
+          <button class="lp-mini-btn" :title="davFormOpen ? '收起表单' : '添加账号'" @click="openDavForm">
+            <component :is="AddOutline" />
           </button>
         </div>
 
-        <div class="lp-list">
+        <div class="lp-accounts-list">
           <button
             v-for="a in davAccounts"
             :key="a.accId"
-            class="lp-account"
+            class="lp-account-card"
             :class="{ active: davActiveId === a.accId }"
             @click="selectDav(a)"
           >
-            <span class="lp-mark">{{ (a.name || a.url).slice(0, 1).toUpperCase() }}</span>
-            <span class="lp-account-info">
-              <span class="lp-account-top">
-                <span class="lp-account-name">{{ a.name || a.url }}</span>
-                <span class="lp-status" :class="{ 'lp-status-fail': a.authFailed }">
-                  <span class="lp-dot" :class="davStatusOf(a).dot" />
-                  {{ davStatusOf(a).text }}
-                </span>
+            <span class="lp-avatar">{{ (a.name || a.url).slice(0, 1).toUpperCase() }}</span>
+            <span class="lp-account-main">
+              <span class="lp-account-name">{{ a.name || a.url }}</span>
+              <span class="lp-account-status" :class="{ 'lp-status-fail': a.authFailed }">
+                <i class="lp-dot" :class="davStatusOf(a).dot" />
+                {{ davStatusOf(a).text }}
               </span>
-              <span class="lp-account-host">{{ a.url.replace(/^https?:\/\//i, '').replace(/\/+$/, '') }}</span>
             </span>
+            <span class="lp-account-host">{{ a.url.replace(/^https?:\/\//i, '').replace(/\/+$/, '') }}</span>
           </button>
-          <div v-if="!davAccounts.length" class="lp-empty-list">还没有 WebDAV 账号</div>
+          <div v-if="!davAccounts.length" class="lp-rail-empty">还没有 WebDAV 账号</div>
         </div>
 
-        <form v-if="davFormOpen" class="lp-form" @submit.prevent="submitDavAccount">
+        <!-- 表单校验 / 连接失败的提示：没有选中账号时主浏览区不渲染，必须留在左轨里 -->
+        <div v-if="davFormOpen && davHint" class="lp-alert lp-alert--rail">
+          <component :is="AlertCircleOutline" class="lp-alert-icon" />
+          {{ davHint }}
+        </div>
+
+        <form v-if="davFormOpen" class="lp-form lp-form--rail" @submit.prevent="submitDavAccount">
           <div class="lp-form-title">{{ editingId ? '编辑账号' : '添加账号' }}</div>
           <label class="lp-field">
             <span>显示名称</span>
@@ -1333,6 +1495,10 @@ onUnmounted(() => {
               </button>
             </span>
           </div>
+          <label class="lp-field">
+            <span>远程目录</span>
+            <input v-model="davForm.remotePath" class="lp-input" placeholder="/（默认根目录）">
+          </label>
           <div v-if="editingId && davRemoveArmed" class="lp-form-confirm">
             <span>删除后需要重新添加账号，确认删除？</span>
             <button type="button" class="lp-btn lp-btn--danger lp-btn--sm" @click="removeDavAccount">确认删除</button>
@@ -1354,49 +1520,75 @@ onUnmounted(() => {
           </div>
         </form>
 
-        <div class="lp-hint-card">
-          <component :is="LockClosedOutline" class="lp-hint-icon" />
-          <div>
-            <span>{{ davPersistMode === 'secure' ? '凭据经系统加密保存在本机' : '当前环境无法加密保存凭据，密码需每次重填' }}</span>
-            <span>支持坚果云 / AList / 群晖 / 极空间 / Nextcloud 等任意 WebDAV</span>
-          </div>
-        </div>
+        <template v-else>
+          <div class="lp-rail-sep" />
 
-        <div class="lp-chips">
-          <span v-for="name in ['坚果云', 'AList', '群晖 NAS', '极空间 NAS', 'Nextcloud']" :key="name" class="lp-chip">{{ name }}</span>
-        </div>
-      </aside>
-
-      <section class="lp-panel lp-dav-main">
-        <div v-if="davActive" class="lp-dav-head">
-          <span class="lp-mark lp-mark--lg">{{ (davActive.name || davActive.url).slice(0, 1).toUpperCase() }}</span>
-          <div class="lp-dav-head-info">
-            <div class="lp-dav-name-row">
-              <strong class="lp-dav-name">{{ davActive.name || davActive.url }}</strong>
-              <span class="lp-tag">WebDAV</span>
-              <span class="lp-status" :class="{ 'lp-status-fail': davActive.authFailed }">
-                <span class="lp-dot" :class="davStatusOf(davActive).dot" />
-                {{ davStatusOf(davActive).text }}
-              </span>
+          <div class="lp-rail-section">
+            <div class="lp-rail-section-head">
+              <strong>快捷媒体目录</strong>
+              <span>自动分类</span>
             </div>
-            <span class="lp-dav-endpoint" :title="davActive.url">
-              {{ davHost || '—' }} · 账号 {{ davActive.username || '—' }} · 远程目录 {{ davActive.remotePath || '/' }}
-            </span>
-          </div>
-          <div class="lp-dav-head-actions">
-            <button class="lp-btn lp-btn--ghost lp-btn--sm" @click="editActiveDav">编辑</button>
-            <button class="lp-btn lp-btn--ghost lp-btn--sm" :disabled="davLoading" @click="browseDav(davPath, { forceProbe: true })">
-              <component :is="RefreshOutline" class="lp-btn-icon" />
-              重新连接
+            <button
+              v-for="q in davQuickLibraries"
+              :key="q.key"
+              class="lp-quick"
+              :class="{ active: davKindFilter === q.key }"
+              @click="davKindFilter = q.key"
+            >
+              <component :is="q.icon" class="lp-quick-icon" />
+              <span class="lp-quick-name">{{ q.label }}</span>
+              <span class="lp-quick-count">{{ q.count }} {{ q.unit }}</span>
             </button>
           </div>
-        </div>
 
-        <div v-if="davHint" class="lp-alert">
-          <component :is="AlertCircleOutline" class="lp-alert-icon" />
-          {{ davHint }}
-        </div>
+          <div class="lp-rail-section">
+            <div class="lp-rail-section-head">
+              <strong>已挂载路径</strong>
+            </div>
+            <button
+              v-for="p in davMountedPaths"
+              :key="p"
+              class="lp-mount"
+              :title="p"
+              @click="browseDav(p === davMountedPaths[0] ? '/' : p)"
+            >
+              <component :is="FolderOpenOutline" />
+              <span>{{ p }}</span>
+            </button>
+          </div>
 
+          <div class="lp-rail-section">
+            <div class="lp-rail-section-head">
+              <strong>目录体积</strong>
+              <span>共 {{ fmtSize(davDirStats.total) || '—' }}</span>
+            </div>
+            <div class="lp-storage-value">
+              <strong>{{ fmtSize(davDirStats.video) || '0 KB' }}</strong>
+              <span>视频占比 {{ davDirStats.videoPct }}%</span>
+            </div>
+            <div class="lp-storage-bar">
+              <i class="seg--video" :style="{ width: `${davDirStats.videoPct}%` }" />
+              <i class="seg--audio" :style="{ width: `${davDirStats.audioPct}%` }" />
+              <i class="seg--other" :style="{ width: `${davDirStats.otherPct}%` }" />
+            </div>
+            <div class="lp-storage-legend">
+              <span><i class="seg--video" />视频</span>
+              <span><i class="seg--audio" />音乐</span>
+              <span><i class="seg--other" />其他</span>
+            </div>
+          </div>
+
+          <div class="lp-credential">
+            <component :is="ShieldCheckmarkOutline" class="lp-credential-icon" />
+            <div>
+              <strong>{{ davPersistMode === 'secure' ? '凭据经系统加密保存在本机' : '当前环境无法加密保存凭据' }}</strong>
+              <span>{{ davPersistMode === 'secure' ? '支持 坚果云 · AList · 群晖 · 极空间 · Nextcloud' : '密码需每次重填' }}</span>
+            </div>
+          </div>
+        </template>
+      </aside>
+
+      <section class="lp-dav-right">
         <div v-if="current?.source === 'webdav'" class="lp-video-frame lp-video-frame--dav">
           <LocalPlayerStage
             :url="current.url"
@@ -1413,10 +1605,41 @@ onUnmounted(() => {
           {{ playError }}
         </div>
 
-        <div v-if="davActive" class="lp-browser">
-          <div class="lp-nav">
-            <button class="lp-icon-btn" :disabled="davPath === '/'" title="上一级" @click="davUp">
-              <component :is="ChevronBackOutline" class="lp-icon" />
+        <div v-if="davActive" class="lp-dav-strip">
+          <span class="lp-strip-badge">{{ davActiveIndex }}</span>
+          <div class="lp-strip-info">
+            <div class="lp-strip-title-row">
+              <strong>{{ davActive.name || davActive.url }}</strong>
+              <span class="lp-tag">WebDAV</span>
+              <span class="lp-status" :class="{ 'lp-status-fail': davActive.authFailed }">
+                <i class="lp-dot" :class="davStatusOf(davActive).dot" />
+                {{ davStatusOf(davActive).text }}
+              </span>
+            </div>
+            <span class="lp-strip-sub" :title="davActive.url">
+              {{ davHost || '—' }} · 账号 {{ davActive.username || '—' }} · 远程目录 {{ davActive.remotePath || '/' }}
+            </span>
+          </div>
+          <div class="lp-strip-actions">
+            <button class="lp-strip-btn" :disabled="davLoading" @click="browseDav(davPath, { forceProbe: true })">
+              <component :is="ScanOutline" class="lp-btn-icon" />
+              扫描媒体库
+            </button>
+            <button class="lp-strip-btn" @click="editActiveDav">
+              <component :is="CreateOutline" class="lp-btn-icon" />
+              编辑
+            </button>
+            <button class="lp-strip-btn" :disabled="davLoading" @click="browseDav(davPath)">
+              <component :is="RefreshOutline" class="lp-btn-icon" />
+              重新连接
+            </button>
+          </div>
+        </div>
+
+        <div v-if="davActive" class="lp-browser-card">
+          <div class="lp-btoolbar">
+            <button class="lp-back" :disabled="davPath === '/'" title="上一级" @click="davUp">
+              <component :is="ChevronBackOutline" />
             </button>
             <nav class="lp-crumbs" aria-label="目录路径">
               <button class="lp-crumb" :class="{ current: !davCrumbs.length }" @click="browseDav('/')">根目录</button>
@@ -1432,17 +1655,36 @@ onUnmounted(() => {
                 </button>
               </template>
             </nav>
-            <span class="lp-count">
-              {{ davFilterActive
-                ? davFilteredDirs.length + davFilteredSeries.length + davFilteredAudio.length + davFilteredImages.length
-                : davVisibleDirEntries.length + davVideoEntries.length + davAudioEntries.length + davImageEntries.length }} 项
-            </span>
+            <div class="lp-btoolbar-right">
+              <label class="lp-bfilter">
+                <component :is="SearchOutline" class="lp-bfilter-icon" />
+                <input v-model="davFilterKeyword" placeholder="筛选当前目录（片名 / 歌曲）…">
+              </label>
+              <select v-model="davSort" class="lp-bsort" title="排序方式">
+                <option value="name">按名称</option>
+                <option value="size">按大小</option>
+              </select>
+              <div class="lp-viewswitch">
+                <button :class="{ active: davViewMode === 'wall' }" title="海报墙视图" @click="davViewMode = 'wall'">
+                  <component :is="GridOutline" />
+                </button>
+                <button :class="{ active: davViewMode === 'list' }" title="列表视图" @click="davViewMode = 'list'">
+                  <component :is="ListOutline" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="lp-bchips">
             <button
-              class="lp-icon-btn"
-              :title="davViewMode === 'wall' ? '列表视图' : '海报墙视图'"
-              @click="davViewMode = davViewMode === 'wall' ? 'list' : 'wall'"
+              v-for="c in davTypeChips"
+              :key="c.key"
+              class="lp-chip-btn"
+              :class="{ active: isDavChipActive(c.key) }"
+              @click="davKindFilter = c.key"
             >
-              <component :is="davViewMode === 'wall' ? ListOutline : GridOutline" class="lp-icon" />
+              {{ c.label }}
+              <span>{{ c.count }}</span>
             </button>
             <label class="lp-check">
               <input v-model="davShowEmpty" type="checkbox">
@@ -1451,11 +1693,10 @@ onUnmounted(() => {
             <span v-if="davLoading" class="lp-loading">读取中…</span>
           </div>
 
-          <label class="lp-filter lp-filter--browser">
-            <component :is="SearchOutline" class="lp-filter-icon" />
-            <input v-model="davFilterKeyword" placeholder="筛选当前目录（片名 / 文件名）…">
-          </label>
-
+          <div v-if="davHint && !davFormOpen" class="lp-alert">
+            <component :is="AlertCircleOutline" class="lp-alert-icon" />
+            {{ davHint }}
+          </div>
           <div v-if="davWallNotice" class="lp-dav-notice">
             <component :is="AlertCircleOutline" class="lp-alert-icon" />
             {{ davWallNotice }}
@@ -1482,6 +1723,7 @@ onUnmounted(() => {
               :total-size="g.totalSize"
               :info="davWall.infos.get(g.cover.href)"
               :active="isDavSeriesActive(g)"
+              :progress="davSeriesProgress.get(g.key) || 0"
               @request="davWall.request(g.cover, davEntries)"
               @image-error="davWall.markImageFailed(g.cover.href)"
               @open="openDavSeries(g)"
@@ -1591,17 +1833,17 @@ onUnmounted(() => {
           </div>
 
           <div v-if="!davLoading && !davHasVisibleEntries" class="lp-empty-list">
-            {{ davFilterActive ? '没有匹配的文件' : '空目录' }}
+            {{ davFilterActive ? '没有匹配的文件' : (davKindFilter === 'all' ? '空目录' : '当前分类下没有内容') }}
           </div>
         </div>
-        <div v-else class="lp-stage-empty lp-stage-empty--inline">
+
+        <div v-else class="lp-browser-card lp-browser-card--empty">
           <component :is="CloudOutline" class="lp-empty-icon" />
           <strong class="lp-empty-title">添加一个 WebDAV 账号开始浏览</strong>
           <span class="lp-empty-desc">坚果云 / AList / 群晖 / 极空间 / Nextcloud 均可</span>
-          <button class="lp-btn lp-btn--primary" @click="davFormOpen = true">添加账号</button>
+          <button class="lp-btn lp-btn--primary" @click="openDavForm">添加账号</button>
         </div>
       </section>
-
     </div>
 
     <!-- ═══ 网盘文件：DriveTab（自带账号 / 浏览 / 播放） ═══ -->
@@ -1671,9 +1913,9 @@ onUnmounted(() => {
 .lp-modes {
   display: inline-flex;
   gap: 4px;
-  padding: 4px;
+  padding: 3px;
   border: 1px solid var(--border);
-  border-radius: 11px;
+  border-radius: 10px;
   background: var(--bg-surface);
 }
 .lp-mode {
@@ -1808,11 +2050,11 @@ onUnmounted(() => {
 }
 .lp-video-frame--dav {
   flex: 0 0 auto;
-  width: auto;
-  height: 38vh;
+  width: 100%;
+  height: 34vh;
   min-height: 0;
-  max-height: 42vh;
-  margin: 0 14px 10px;
+  max-height: 38vh;
+  margin: 0;
 }
 /* 空态用面板底色 + 虚线：浅色主题下纯黑大块太突兀，播放中才铺黑 */
 .lp-video-frame.is-empty { background: var(--bg-base); border-style: dashed; border-color: var(--border-hover); }
@@ -1979,50 +2221,82 @@ onUnmounted(() => {
 .lp-drop-text strong { font-size: 11.5px; color: var(--text-primary); }
 .lp-drop-text span { font-size: 10.5px; color: var(--text-muted); }
 
-/* ─── WebDAV：账号栏 + 浏览/播放主区（原右侧「账户信息」已并入主区头部）─── */
+/* ─── WebDAV：左轨（账号 / 快捷目录 / 存储）+ 右侧账号条 & 媒体浏览 ─── */
 .lp-dav {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 16px;
   flex: 1;
   min-height: 0;
 }
-.lp-accounts { min-height: 0; }
-.lp-account {
+
+/* 左轨：设计稿 248 宽信息栏；内容可滚动，凭据说明贴底 */
+.lp-rail {
   display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  overflow-y: auto;
+}
+.lp-rail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
+.lp-rail-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.lp-mini-btn {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.lp-mini-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.lp-mini-btn svg { width: 13px; height: 13px; }
+
+.lp-accounts-list { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+.lp-account-card {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  column-gap: 9px;
+  row-gap: 2px;
   width: 100%;
-  padding: 9px;
-  border: none;
-  border-radius: 9px;
-  background: transparent;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elevated);
   color: inherit;
   font-family: inherit;
   text-align: left;
   cursor: pointer;
-  flex-shrink: 0;
 }
-.lp-account:hover { background: var(--bg-hover); }
-.lp-account.active { background: var(--accent-bg); }
-.lp-mark {
-  display: inline-flex;
+.lp-account-card:hover { border-color: var(--border-hover); }
+.lp-account-card.active { background: var(--accent-bg); border-color: var(--accent); }
+.lp-avatar {
+  grid-row: 1 / span 2;
+  align-self: center;
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: 8px;
-  background: var(--bg-elevated);
+  background: var(--bg-base);
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 700;
-  flex-shrink: 0;
 }
-.lp-account.active .lp-mark { background: var(--accent-gradient); color: #fff; }
-.lp-mark--lg { width: 40px; height: 40px; font-size: 15px; background: var(--accent-bg); color: var(--accent-text); }
-.lp-account-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-.lp-account-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.lp-account-name { font-size: 12.5px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lp-account-card.active .lp-avatar { background: var(--accent-gradient); color: #fff; }
+.lp-account-main { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.lp-account-name { font-size: 12.5px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lp-account-status { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; font-size: 10px; color: var(--text-secondary); }
 .lp-account-host { font-size: 10.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lp-status { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: var(--text-secondary); flex-shrink: 0; }
 .lp-dot { width: 5px; height: 5px; border-radius: 999px; }
@@ -2030,6 +2304,91 @@ onUnmounted(() => {
 .lp-dot.off { background: var(--text-muted); }
 .lp-dot.fail { background: var(--danger); }
 .lp-status-fail { color: var(--danger); }
+.lp-rail-empty { padding: 10px 4px; font-size: 11px; color: var(--text-muted); text-align: center; }
+
+.lp-rail-sep { height: 1px; background: var(--border); flex-shrink: 0; }
+.lp-rail-section { display: flex; flex-direction: column; gap: 5px; flex-shrink: 0; }
+.lp-rail-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.lp-rail-section-head span { font-size: 10.5px; font-weight: 400; }
+.lp-quick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.lp-quick:hover { background: var(--bg-hover); color: var(--text-primary); }
+.lp-quick.active { background: var(--bg-elevated); border-color: var(--border-hover); color: var(--text-primary); font-weight: 600; }
+.lp-quick-icon { width: 14px; height: 14px; flex-shrink: 0; color: var(--text-muted); }
+.lp-quick.active .lp-quick-icon { color: var(--accent-text); }
+.lp-quick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lp-quick-count { font-size: 10.5px; font-weight: 400; color: var(--text-muted); white-space: nowrap; }
+
+.lp-mount {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 7px;
+  background: var(--bg-base);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 10.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.lp-mount:hover { background: var(--bg-hover); color: var(--text-primary); }
+.lp-mount svg { width: 13px; height: 13px; flex-shrink: 0; color: var(--text-muted); }
+.lp-mount span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.lp-storage-value { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 2px; }
+.lp-storage-value strong { font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.lp-storage-value span { font-size: 10.5px; color: var(--text-muted); }
+.lp-storage-bar { display: flex; gap: 2px; height: 6px; overflow: hidden; border-radius: 999px; background: var(--bg-base); }
+.lp-storage-bar i { display: block; height: 100%; }
+.lp-storage-bar .seg--video, .lp-storage-legend .seg--video { background: var(--accent); }
+.lp-storage-bar .seg--audio, .lp-storage-legend .seg--audio { background: var(--success); }
+.lp-storage-bar .seg--other, .lp-storage-legend .seg--other { background: color-mix(in oklab, var(--text-muted) 60%, transparent); }
+.lp-storage-legend { display: flex; gap: 10px; padding: 0 2px; font-size: 9.5px; color: var(--text-muted); }
+.lp-storage-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.lp-storage-legend i { width: 5px; height: 5px; border-radius: 999px; }
+
+.lp-credential {
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-base);
+  flex-shrink: 0;
+}
+.lp-credential-icon { width: 14px; height: 14px; color: var(--success); flex-shrink: 0; margin-top: 1px; }
+.lp-credential div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.lp-credential strong { font-size: 11px; font-weight: 500; line-height: 1.4; color: var(--text-primary); }
+.lp-credential span { font-size: 10px; line-height: 1.5; color: var(--text-muted); }
 
 /* 服务商下拉：原生 select（和 DriveTab 输入框同一套 32px / 8px 视觉）。
    用 .lp-input.lp-select 提权：.lp-input 的 background / padding 简写定义在后面，
@@ -2071,6 +2430,8 @@ onUnmounted(() => {
   background: var(--bg-surface);
   flex-shrink: 0;
 }
+/* 左轨内的表单由 rail 自己的 padding 定位，不再叠加外边距 */
+.lp-form--rail { margin: 0; }
 .lp-form-title { margin-bottom: 2px; font-size: 11.5px; font-weight: 600; color: var(--text-secondary); }
 .lp-field { display: flex; flex-direction: column; gap: 4px; }
 .lp-field span { font-size: 10.5px; color: var(--text-muted); }
@@ -2111,31 +2472,62 @@ onUnmounted(() => {
 .lp-field-hint { margin: 0; font-size: 10px; line-height: 1.5; color: var(--text-muted); }
 .lp-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
 
-.lp-hint-card {
-  display: flex;
-  gap: 8px;
-  margin: auto 12px 12px;
-  padding: 10px 12px;
-  border-radius: 9px;
-  background: var(--bg-base);
-  flex-shrink: 0;
-}
-.lp-hint-icon { width: 13px; height: 13px; color: var(--success); flex-shrink: 0; margin-top: 1px; }
-.lp-hint-card div { display: flex; flex-direction: column; gap: 2px; }
-.lp-hint-card span { font-size: 10px; color: var(--text-muted); line-height: 1.5; }
+/* ─── 右侧：账号条 + 媒体浏览卡 ─── */
+.lp-dav-right { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; }
 
-.lp-dav-main { min-height: 0; }
-.lp-dav-head {
+.lp-dav-strip {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border);
+  min-height: 58px;
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-surface);
   flex-shrink: 0;
 }
-.lp-dav-head-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-.lp-dav-name-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.lp-dav-name { font-size: 14px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lp-strip-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-size: 14px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.lp-strip-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.lp-strip-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lp-strip-title-row strong {
+  font-size: 13.5px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lp-strip-sub { font-size: 11px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lp-strip-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.lp-strip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.lp-strip-btn:hover:not(:disabled) { border-color: var(--border-hover); color: var(--text-primary); }
+.lp-strip-btn:disabled { opacity: 0.5; cursor: default; }
 .lp-tag {
   padding: 1px 7px;
   border-radius: 6px;
@@ -2144,17 +2536,39 @@ onUnmounted(() => {
   font-size: 10px;
   flex-shrink: 0;
 }
-.lp-dav-endpoint { font-size: 11px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lp-dav-head-actions { display: flex; gap: 8px; flex-shrink: 0; }
 
-.lp-browser { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.lp-nav {
+.lp-browser-card {
   display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-surface);
+}
+.lp-browser-card--empty { align-items: center; justify-content: center; }
+
+.lp-btoolbar { display: flex; align-items: center; gap: 10px; min-width: 0; flex-shrink: 0; }
+.lp-back {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  cursor: pointer;
   flex-shrink: 0;
 }
+.lp-back:hover:not(:disabled) { border-color: var(--border-hover); color: var(--text-primary); }
+.lp-back:disabled { opacity: 0.4; cursor: default; }
+.lp-back svg { width: 14px; height: 14px; }
+
 /* 面包屑：每段可点回上级；当前段不可再点 */
 .lp-crumbs {
   display: flex;
@@ -2185,6 +2599,94 @@ onUnmounted(() => {
 .lp-crumb.current { color: var(--text-primary); font-weight: 600; cursor: default; }
 .lp-crumb.current:hover { background: transparent; }
 .lp-crumb-sep { color: var(--text-muted); font-size: 11px; flex-shrink: 0; }
+
+.lp-btoolbar-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: auto; }
+.lp-bfilter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 220px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-base);
+}
+.lp-bfilter-icon { width: 13px; height: 13px; color: var(--text-muted); flex-shrink: 0; }
+.lp-bfilter input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 11.5px;
+  outline: none;
+}
+.lp-bfilter input::placeholder { color: var(--text-muted); }
+.lp-bsort {
+  appearance: none;
+  height: 30px;
+  padding: 0 26px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--bg-elevated);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b93a7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.lp-bsort option { background: var(--bg-surface); color: var(--text-primary); }
+.lp-viewswitch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-base);
+}
+.lp-viewswitch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 25px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.lp-viewswitch button:hover { color: var(--text-primary); }
+.lp-viewswitch button.active { background: var(--accent); color: #fff; }
+.lp-viewswitch svg { width: 13px; height: 13px; }
+
+.lp-bchips { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
+.lp-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.lp-chip-btn:hover { border-color: var(--border-hover); color: var(--text-primary); }
+.lp-chip-btn span { font-size: 10px; color: var(--text-muted); }
+.lp-chip-btn.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+.lp-chip-btn.active span { color: var(--accent-text); }
+.lp-bchips .lp-check { margin-left: auto; }
+
 .lp-loading { margin-left: auto; font-size: 11px; color: var(--text-muted); }
 .lp-check {
   display: flex;
@@ -2199,36 +2701,35 @@ onUnmounted(() => {
 
 .dav-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
   /* 卡片高度由 aspect-ratio 决定，但网格行默认会被压缩高度：窄窗时 auto 行
      被压到远小于卡片高度，相邻行直接叠在一起。行高跟随内容即可。 */
   grid-auto-rows: max-content;
   gap: 12px;
-  padding: 0 14px 14px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   align-content: start;
-}
-
-.lp-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px; }
-.lp-chip {
-  padding: 4px 9px;
-  border-radius: 7px;
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-  font-size: 10.5px;
 }
 
 /* ─── 网盘 tab ─── */
 .lp-drive { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; overflow-y: auto; }
 .lp-stage--drive { flex-shrink: 0; overflow: visible; }
 
-/* ─── 窄窗降级：先收账号栏宽度，再整列叠放 ─── */
-@media (max-width: 1240px) {
-  .lp-dav { grid-template-columns: 260px minmax(0, 1fr); }
+/* ─── 窄窗降级：先收左轨宽度与工具栏，再整列叠放 ─── */
+@media (max-width: 1320px) {
+  .lp-bfilter { width: 170px; }
+  .lp-strip-btn { padding: 0 9px; }
+}
+@media (max-width: 1180px) {
+  .lp-dav { grid-template-columns: 220px minmax(0, 1fr); }
+  .lp-btoolbar { flex-wrap: wrap; }
+  .lp-btoolbar-right { width: 100%; margin-left: 0; justify-content: flex-end; }
 }
 @media (max-width: 960px) {
   .lp-dav { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .lp-accounts { max-height: 240px; }
+  .lp-rail { max-height: 300px; }
   .lp-local { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(220px, 1fr); }
+  .lp-video-frame--dav { height: 30vh; }
 }
 </style>

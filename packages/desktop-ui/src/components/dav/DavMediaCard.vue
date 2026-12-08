@@ -25,7 +25,9 @@ const props = withDefaults(defineProps<{
   episodeCount?: number
   /** 剧集卡：整组文件总大小 */
   totalSize?: number
-}>(), { active: false })
+  /** 已观看进度（0-100）：卡片封面底部细进度条；0 / 不传不渲染 */
+  progress?: number
+}>(), { active: false, progress: 0 })
 
 const emit = defineEmits<{
   (e: 'open'): void
@@ -96,6 +98,29 @@ const titleText = computed(() =>
   props.kind === 'audio' ? (props.audioInfo?.title || props.entry.name) : (props.displayTitle || props.entry.name))
 /** tooltip：剧集卡给出集数，方便悬停确认 */
 const titleAttr = computed(() => (isSeries.value ? `${titleText.value}（${props.episodeCount} 集）` : props.entry.name))
+
+/** 封面左上角类型标签（配色区分：视频=主题色 / 剧集=紫 / 音乐=绿 / 文件夹=琥珀） */
+const typeMeta = computed(() => {
+  if (props.kind === 'dir') return { label: '文件夹', key: 'dir' }
+  if (props.kind === 'audio') return { label: '音乐', key: 'audio' }
+  if (props.kind === 'image') return { label: '图片', key: 'image' }
+  return isSeries.value ? { label: '剧集', key: 'series' } : { label: '视频', key: 'video' }
+})
+
+/** 封面右上角规格徽标：从片名/文件名里识别分辨率，音频取无损扩展名 */
+const qualityText = computed(() => {
+  if (props.kind === 'audio') {
+    return ['FLAC', 'APE', 'WAV', 'DSD', 'ALAC'].includes(extension.value) ? extension.value : ''
+  }
+  if (props.kind !== 'video') return ''
+  const source = `${titleText.value} ${props.entry.name}`
+  if (/(?:^|[^a-z0-9])(?:2160p|4k|uhd)(?:[^a-z0-9]|$)/i.test(source)) return '4K'
+  const m = source.match(/(?:^|[^a-z0-9])(1080p|720p|480p)(?:[^a-z0-9]|$)/i)
+  return m ? m[1].toUpperCase() : ''
+})
+
+/** 进度条宽度：夹在 0-100，避免脏数据溢出 */
+const progressWidth = computed(() => Math.min(100, Math.max(0, props.progress)))
 
 /** 有图可渲染：视频走媒体墙管线，音频走音乐刮削结果，文件夹走歌手头像。 */
 const hasImage = computed(() => {
@@ -184,50 +209,68 @@ onUnmounted(() => {
     :title="titleAttr"
     @click="emit('open')"
   >
-    <span class="dav-card-media">
-      <template v-if="hasImage">
-        <img
-          v-if="isSidecar && !backdropFailed"
-          class="dav-card-img dav-card-img--backdrop"
-          :src="imageUrl"
-          alt=""
-          aria-hidden="true"
-          @error="backdropFailed = true"
-        >
-        <img
-          class="dav-card-img"
-          :class="{ 'dav-card-img--contain': isSidecar }"
-          :src="imageUrl"
-          :alt="titleText"
-          loading="lazy"
-          @error="onImageError"
-        >
-      </template>
-      <span v-else-if="showSkeleton" class="dav-card-skeleton" aria-hidden="true" />
-      <span v-else class="dav-card-icon" :class="`dav-card-icon--${kind}`">
-        <svg v-if="kind === 'dir'" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2h8A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5v-11Z" />
-        </svg>
-        <svg v-else-if="kind === 'audio'" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M9 18V5l11-2v13" />
-          <circle cx="6" cy="18" r="3" />
-          <circle cx="17" cy="16" r="3" />
-        </svg>
-        <svg v-else-if="kind === 'image'" viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="3" y="5" width="18" height="14" rx="2" />
-          <circle cx="8.5" cy="10" r="1.5" />
-          <path d="M21 16l-5-5L6 19" />
-        </svg>
-        <svg v-else viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="3" y="5" width="18" height="14" rx="2" />
-          <path d="M7 5v14M17 5v14M3 9h4M3 15h4M17 9h4M17 15h4" />
-        </svg>
+    <span class="dav-card-thumb">
+      <span class="dav-card-media">
+        <template v-if="hasImage">
+          <img
+            v-if="isSidecar && !backdropFailed"
+            class="dav-card-img dav-card-img--backdrop"
+            :src="imageUrl"
+            alt=""
+            aria-hidden="true"
+            @error="backdropFailed = true"
+          >
+          <img
+            class="dav-card-img"
+            :class="{ 'dav-card-img--contain': isSidecar }"
+            :src="imageUrl"
+            :alt="titleText"
+            loading="lazy"
+            @error="onImageError"
+          >
+        </template>
+        <span v-else-if="showSkeleton" class="dav-card-skeleton" aria-hidden="true" />
+        <span v-else class="dav-card-icon" :class="`dav-card-icon--${kind}`">
+          <svg v-if="kind === 'dir'" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2h8A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5v-11Z" />
+          </svg>
+          <svg v-else-if="kind === 'audio'" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 18V5l11-2v13" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="17" cy="16" r="3" />
+          </svg>
+          <svg v-else-if="kind === 'image'" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <circle cx="8.5" cy="10" r="1.5" />
+            <path d="M21 16l-5-5L6 19" />
+          </svg>
+          <svg v-else viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <path d="M7 5v14M17 5v14M3 9h4M3 15h4M17 9h4M17 15h4" />
+          </svg>
+        </span>
+      </span>
+
+      <!-- 左上类型角标（设计稿：深底药丸 + 类型色圆点） -->
+      <span class="dav-card-type" :class="`dav-card-type--${typeMeta.key}`">
+        <i class="dav-card-type-dot" />
+        {{ typeMeta.label }}
+      </span>
+      <!-- 右上规格徽标：分辨率 / 无损格式 -->
+      <span v-if="qualityText" class="dav-card-quality">{{ qualityText }}</span>
+
+      <!-- 已观看进度：封面底部细线 -->
+      <span v-if="progressWidth > 0" class="dav-card-progress" aria-hidden="true">
+        <i :style="{ width: `${progressWidth}%` }" />
+      </span>
+
+      <!-- 音乐卡：右下播放按钮只是视觉引导，点击冒泡到整卡播放 -->
+      <span v-if="kind === 'audio'" class="dav-card-play" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" /></svg>
       </span>
     </span>
 
-    <span v-if="isSeries" class="dav-card-badge">{{ episodeCount }} 集</span>
-
-    <span class="dav-card-overlay">
+    <span class="dav-card-info">
       <span class="dav-card-title">{{ titleText }}</span>
       <span v-if="metaText" class="dav-card-meta">{{ metaText }}</span>
     </span>
@@ -237,23 +280,29 @@ onUnmounted(() => {
 <style scoped>
 .dav-card {
   position: relative;
-  display: block;
+  display: flex;
+  flex-direction: column;
   width: 100%;
-  aspect-ratio: 2 / 3;
   padding: 0;
   overflow: hidden;
   text-align: left;
-  color: #f3f4f6;
+  color: var(--text-primary);
   cursor: pointer;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: 10px;
   transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
 }
 
-/* 音乐封面通常是方形：与海报区分，不裁切专辑图。文件夹卡统一用 2:3，
-   有/无封面的文件夹在同一行高度才一致（头像靠 object-fit 裁切填充） */
-.dav-card--square { aspect-ratio: 1 / 1; }
+/* 封面区：设计稿 173×200 比例；标题/元信息独立成底部信息栏，不再压在图上 */
+.dav-card-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 173 / 200;
+  overflow: hidden;
+  background: var(--bg-base);
+}
 
 .dav-card:hover {
   border-color: var(--border-hover);
@@ -337,36 +386,113 @@ onUnmounted(() => {
   color: color-mix(in oklab, var(--accent) 52%, transparent);
 }
 
-/* 剧集角标：压在封面上（深色药丸，任何主题都读得清） */
-.dav-card-badge {
+/* 类型角标：压在封面左上（深色药丸 + 类型色圆点，任何主题都读得清） */
+.dav-card-type {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 7px;
+  left: 7px;
   z-index: 2;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgb(0 0 0 / 62%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 6px;
+  background: rgb(13 15 19 / 78%);
   color: #fff;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
-  line-height: 16px;
+  line-height: 1;
+  backdrop-filter: blur(4px);
+}
+.dav-card-type-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.dav-card-type--series .dav-card-type-dot { background: #8b5cf6; }
+.dav-card-type--audio .dav-card-type-dot { background: #10b981; }
+.dav-card-type--dir .dav-card-type-dot { background: #f5b82e; }
+.dav-card-type--image .dav-card-type-dot { background: #38bdf8; }
+
+/* 规格徽标：分辨率 / 无损格式，压在封面右上 */
+.dav-card-quality {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 2;
+  padding: 3px 6px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 5px;
+  background: rgb(13 15 19 / 78%);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  backdrop-filter: blur(4px);
 }
 
-.dav-card-overlay {
+/* 观看进度：封面底部细线（设计稿 3px 轨道） */
+.dav-card-progress {
   position: absolute;
-  inset: auto 0 0;
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
+  z-index: 2;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 22%);
+}
+.dav-card-progress i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+/* 音乐卡播放按钮：视觉引导，点击冒泡到整卡 */
+.dav-card-play {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 4px 10px rgb(0 0 0 / 35%);
+}
+.dav-card-play svg {
+  width: 13px;
+  height: 13px;
+  fill: currentcolor;
+  stroke: none;
+}
+
+/* 底部信息栏（独立于封面，标题最多两行） */
+.dav-card-info {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 26px 9px 8px;
-  background: linear-gradient(to top, rgb(0 0 0 / 84%), rgb(0 0 0 / 0%));
+  gap: 3px;
+  min-height: 56px;
+  padding: 8px 10px 9px;
+  background: var(--bg-elevated);
 }
 
 .dav-card-title {
   display: -webkit-box;
   overflow: hidden;
-  font-size: 12.5px;
+  font-size: 11.5px;
+  font-weight: 600;
   line-height: 1.35;
+  color: var(--text-primary);
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -376,7 +502,7 @@ onUnmounted(() => {
   overflow: hidden;
   font-size: 10.5px;
   line-height: 1.3;
-  color: rgb(255 255 255 / 62%);
+  color: var(--text-muted);
   white-space: nowrap;
   text-overflow: ellipsis;
 }

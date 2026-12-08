@@ -224,7 +224,7 @@ describe('LocalPlay WebDAV 账号表单', () => {
     expect(wrapper.text()).toContain('WebDAV 认证失败（401）')
     expect(wrapper.text()).toContain('还没有 WebDAV 账号')
     // 无效凭据不能进账号列表，否则左侧会显示一个假的「已连接」
-    expect(wrapper.find('.lp-account').exists()).toBe(false)
+    expect(wrapper.find('.lp-account-card').exists()).toBe(false)
   })
 
   it('列目录成功后账号显示已连接', async () => {
@@ -236,9 +236,9 @@ describe('LocalPlay WebDAV 账号表单', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
-    expect(wrapper.find('.lp-account').exists()).toBe(true)
-    expect(wrapper.find('.lp-account').text()).toContain('坚果云')
-    expect(wrapper.find('.lp-account').text()).toContain('已连接')
+    expect(wrapper.find('.lp-account-card').exists()).toBe(true)
+    expect(wrapper.find('.lp-account-card').text()).toContain('坚果云')
+    expect(wrapper.find('.lp-account-card').text()).toContain('已连接')
   })
 
   it('编辑账号回填表单，保存后覆盖原账号而不是新增', async () => {
@@ -263,7 +263,7 @@ describe('LocalPlay WebDAV 账号表单', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
-    expect(wrapper.findAll('.lp-account')).toHaveLength(1)
+    expect(wrapper.findAll('.lp-account-card')).toHaveLength(1)
     expect(fake.legacy.invokeLog).toContainEqual({ channel: 'zplayer:webdav-media:remove', data: 'acc1' })
   })
 
@@ -297,9 +297,9 @@ describe('LocalPlay WebDAV 账号表单', () => {
     await flushPromises()
 
     // 根目录 → dav → download：第二跳必须带上第一跳的父路径（默认海报墙视图）
-    await wrapper.findAll('.lp-browser .dav-card')[0]!.trigger('click')
+    await wrapper.findAll('.lp-browser-card .dav-card')[0]!.trigger('click')
     await flushPromises()
-    await wrapper.findAll('.lp-browser .dav-card')[0]!.trigger('click')
+    await wrapper.findAll('.lp-browser-card .dav-card')[0]!.trigger('click')
     await flushPromises()
 
     const urls = fake.legacy.invokeLog
@@ -411,7 +411,7 @@ describe('LocalPlay WebDAV 账号表单', () => {
     expect(wrapper.find('.dav-card').exists()).toBe(true)
     await wrapper.find('button[title="列表视图"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('.lp-browser .lp-row').exists()).toBe(true)
+    expect(wrapper.find('.lp-browser-card .lp-row').exists()).toBe(true)
   })
 
   it('空目录探测后隐藏，「显示空目录」开关恢复', async () => {
@@ -516,7 +516,7 @@ describe('LocalPlay WebDAV 账号表单', () => {
 
     await wrapper.find('button[title="列表视图"]').trigger('click')
     await flushPromises()
-    const rows = wrapper.findAll('.lp-browser .lp-row')
+    const rows = wrapper.findAll('.lp-browser-card .lp-row')
     expect(rows).toHaveLength(1)
     expect(rows[0]!.text()).toContain('2 集')
 
@@ -526,7 +526,7 @@ describe('LocalPlay WebDAV 账号表单', () => {
     await flushPromises()
 
     // 播的是第 2 集，聚合行仍要高亮（不能只认封面那集）
-    expect(wrapper.find('.lp-browser .lp-row').classes()).toContain('active')
+    expect(wrapper.find('.lp-browser-card .lp-row').classes()).toContain('active')
   })
 
   it('筛选无匹配时给出「没有匹配的文件」，而不是一片空白', async () => {
@@ -537,9 +537,9 @@ describe('LocalPlay WebDAV 账号表单', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
-    await wrapper.find('.lp-filter--browser input').setValue('zzz-not-exist')
+    await wrapper.find('.lp-bfilter input').setValue('zzz-not-exist')
     await flushPromises()
-    expect(wrapper.find('.lp-browser .lp-empty-list').text()).toContain('没有匹配的文件')
+    expect(wrapper.find('.lp-browser-card .lp-empty-list').text()).toContain('没有匹配的文件')
   })
 })
 
