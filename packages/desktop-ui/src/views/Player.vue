@@ -4,9 +4,22 @@ import { useRoute, useRouter } from 'vue-router'
 import type { DPlayerOptions } from 'dplayer'
 import md5 from 'md5'
 import { NBreadcrumb, NBreadcrumbItem, NIcon, useMessage } from 'naive-ui'
-import { Home, Videocam, FilmOutline } from '@vicons/ionicons5'
+import {
+  Home,
+  Videocam,
+  FilmOutline,
+  Heart,
+  HeartOutline,
+  ListOutline,
+  ShareSocialOutline,
+  CloudDownloadOutline,
+  SwapVerticalOutline,
+  PlayOutline,
+  InformationCircleOutline,
+} from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
+import { qualityLabel, useVideoQualityStore } from '@zplayer/shared/video'
 import { getAppPlatform, getAppPlatformFeatures } from '@zplayer/app-core/platform/context'
 import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
 import { useIntroSkip } from '@zplayer/shared/video'
@@ -473,6 +486,8 @@ const error = ref('')
 const showEpisodes = ref(false)
 const episodesRendered = ref(false)
 const epListRef = ref<HTMLDivElement | null>(null)
+/** 播放列表面板根（窄屏「选集 / 全部」滚到面板用；epListRef 是行区滚动容器，不是面板） */
+const epPanelRef = ref<HTMLElement | null>(null)
 const episodeScrollTargetIndex = ref(-1)
 const playerContainer = ref<HTMLDivElement | null>(null)
 const videoEl = ref<HTMLVideoElement | null>(null)
@@ -782,15 +797,54 @@ const currentRangeLabel = computed(() => {
   const r = episodeRanges.value[activeRangeIndex.value]
   return r ? `${r.start + 1}–${r.end + 1}` : ''
 })
+
+// 播放列表面板筛选 / 排序（设计稿 Panel Tabs + 排序按钮）：长剧里「已看 / 未看」是最高频的两种诉求
+type EpisodeFilter = 'all' | 'watched' | 'unwatched'
+const episodeTabs: ReadonlyArray<{ key: EpisodeFilter, label: string }> = [
+  { key: 'all', label: '选集' },
+  { key: 'watched', label: '已看' },
+  { key: 'unwatched', label: '未看' },
+]
+const episodeFilter = ref<EpisodeFilter>('all')
+const episodeSortDesc = ref(false)
+const filteredEpisodes = computed(() => {
+  const base = episodes.value
+  if (episodeFilter.value === 'watched') return base.filter(ep => episodeWatched(ep.index))
+  if (episodeFilter.value === 'unwatched') return base.filter(ep => !episodeWatched(ep.index))
+  return base
+})
+// 区间分段只对「全部」生效：筛选后下标集变了，按原区间切片会切出错位的结果
 const displayedEpisodes = computed(() => {
-  const r = episodeRanges.value[activeRangeIndex.value]
-  return r ? episodes.value.slice(r.start, r.end + 1) : episodes.value
+  const list = filteredEpisodes.value
+  const range = episodeFilter.value === 'all' ? episodeRanges.value[activeRangeIndex.value] : undefined
+  const slice = range ? list.slice(range.start, range.end + 1) : list
+  return episodeSortDesc.value ? slice.slice().reverse() : slice
 })
 /** 当前集所在区间对齐：切集/连播跨段时列表自动跟着翻段 */
 function setRangeFor(index: number) {
   if (!episodeRanges.value.length) return
   const idx = episodeRanges.value.findIndex(r => index >= r.start && index <= r.end)
   if (idx >= 0) activeRangeIndex.value = idx
+}
+
+// 用户主动切区间 / tab / 排序：行区沿用旧的 scrollTop 会落在新内容的中间（一段 50 行 ≈ 2700px），
+// 一律回到顶部。（跟集切段走 setRangeFor + scrollCurrentEpisodeIntoView，不复位）
+function resetEpisodePanelScroll() {
+  nextTick(() => epListRef.value?.scrollTo({ top: 0 }))
+}
+function setEpisodeFilter(key: EpisodeFilter) {
+  if (episodeFilter.value === key) return
+  episodeFilter.value = key
+  resetEpisodePanelScroll()
+}
+function selectRange(index: number) {
+  if (index < 0 || index >= episodeRanges.value.length || index === activeRangeIndex.value) return
+  activeRangeIndex.value = index
+  resetEpisodePanelScroll()
+}
+function toggleEpisodeSort() {
+  episodeSortDesc.value = !episodeSortDesc.value
+  resetEpisodePanelScroll()
 }
 
 // 顶栏面包屑（topBarNavigation 缝）：首页 / 片名(→详情) / 第N集
@@ -1235,6 +1289,9 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
       // onloadedmetadata(composable 已设 playbackRate)：loading 复位是页面态，plan 装载在时间轴 composable
       onMetadata: ({ video, player }) => {
         loading.value = false
+        // 播放页 chrome 的片长 / 画质兜底（torrent 与无 siteId 场景画质 store 不写键）
+        videoDuration.value = video.duration || 0
+        videoMetaHeight.value = video.videoHeight || 0
         timeline.onMetadata({ video, player, seek })
         // 音量记忆：监听本实例的音量变化（含方向键/遥控/系统媒体键）
         bindVolumePersistence(video)
@@ -1302,6 +1359,9 @@ function destroyPlayer(opts: { silent?: boolean } = {}) {
   // 音量防抖 flush 必须在 videoEl 被清空前（本函数尾部置 null）：换集/换源/卸载
   // 三条路径都经这里，用户刚调的音量不能丢
   flushVolumePersist()
+  // 舞台 chrome 的片长/画质读数随播放器会话失效（切集后新会话 metadata 再回填）
+  videoDuration.value = 0
+  videoMetaHeight.value = 0
   // 画质实测监听同步摘除（video 元素随 DPlayer destroy 一起走，双保险）
   qualityDetach?.()
   qualityDetach = null
@@ -1385,17 +1445,6 @@ function switchEpisode(index: number) {
   resolveAndPlay(index, saved > 5 ? saved : 0)
 }
 
-function prevEpisode() { if (currentIndex.value > 0) switchEpisode(currentIndex.value - 1) }
-function nextEpisode() { if (currentIndex.value < playUrls.value.length - 1) switchEpisode(currentIndex.value + 1) }
-function toggleEpisodes() {
-  // 宽屏布局选集面板常驻，中央按钮只作位置指示
-  if (isWideLayout.value) return
-  showEpisodes.value = !showEpisodes.value
-  if (showEpisodes.value) {
-    episodesRendered.value = true
-    if (episodeScrollTargetIndex.value !== currentIndex.value) scrollCurrentEpisodeIntoView()
-  }
-}
 
 // === 换源（当前源资源播不出来时，切到其他启用站点的同款资源） ===
 const showSourceSwitch = ref(false)
@@ -1603,6 +1652,13 @@ watch(currentIndex, () => {
   // 宽屏下面板常驻但 showEpisodes 可能为 false，连播时也要跟随当前集
   if (showEpisodes.value || isWideLayout.value) scrollCurrentEpisodeIntoView()
 })
+// 集列表异步到达后补一次定位：宽屏布局通常早于 CMS 解析返回，首次 scroll 时行还不存在
+// （守卫 return），而 episodeScrollTargetIndex 已被标成当前集 → 之后无人重试，
+// 长剧会停在区间首行（如播放 0390 却停在 0351）
+watch(() => episodes.value.length, (len) => {
+  if (!len) return
+  if (showEpisodes.value || isWideLayout.value) scrollCurrentEpisodeIntoView('auto')
+})
 
 // === 宽屏左右布局：页面可用宽 ≥1024px 时选集面板常驻右侧（sticky），窄窗口自动退回上下堆叠 ===
 // 判定用页面元素实际宽度（ResizeObserver）而非屏幕分辨率——窗口可任意缩放，侧栏收展也会改变内容区宽度
@@ -1671,11 +1727,125 @@ const {
   playerReady,
   onRemoteChange: (state) => handleRemoteChange(state),
 })
+
+// === 播放页 chrome（设计稿「播放中 - 视频播放器」） ===
+// 播放器本体仍是 DPlayer（控件 / 全屏 / 音量一概不动），这一层只补舞台外壳：
+// 舞台顶栏（返回 + 片名/集名）、正在播放元信息条、剧集横条、
+// 右侧播放列表面板（筛选 / 排序 / 视频信息 / 自动连播 / 字幕）。
+const videoQualityStore = useVideoQualityStore()
+// 实测高度兜底：torrent 或没有 siteId 时画质 store 不写键，直接读解码出来的 videoHeight
+const videoMetaHeight = ref(0)
+const videoDuration = ref(0)
+
+const qualityBadge = computed(() => {
+  const entry = siteStore.currentSiteId && filmId.value
+    ? videoQualityStore.get(siteStore.currentSiteId, filmId.value)
+    : undefined
+  return qualityLabel(entry?.height || videoMetaHeight.value || undefined)
+})
+
+const durationText = computed(() => {
+  const d = videoDuration.value
+  if (!Number.isFinite(d) || d <= 0) return ''
+  const total = Math.round(d)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  return h > 0
+    ? `${h} 小时 ${String(m).padStart(2, '0')} 分`
+    : `${m} 分 ${String(total % 60).padStart(2, '0')} 秒`
+})
+
+// 每集观看进度一张 Map：面板行副标题 / 剧集横条角标共用。
+// 逐行去历史里 find 在千集剧下是 O(n²)，必须一次性摊平
+const episodeProgressMap = computed(() => {
+  const map = new Map<number, number>()
+  if (!filmId.value) return map
+  const item = historyStore.history.find(h => h.id === filmId.value && h.siteId === siteStore.currentSiteId && h.playFlag === playFlag.value)
+  const rec = item?.episodeProgressMap
+  if (!rec) return map
+  for (const [key, value] of Object.entries(rec)) {
+    if (!value?.duration || value.duration <= 0) continue
+    const pct = Math.round((value.progress / value.duration) * 100)
+    if (pct > 0) map.set(Number(key), Math.min(100, pct))
+  }
+  return map
+})
+
+/** 「看过」= 有进度记录或有已看角标（与面板「已看」筛选、行副标题同一口径） */
+function episodeWatched(index: number): boolean {
+  return watchedEpIndexes.value.has(index) || episodeProgressMap.value.has(index)
+}
+
+function episodeSubLabel(index: number): string {
+  if (index === currentIndex.value) return '正在播放'
+  return episodeStatusLabel(index)
+}
+
+/** 观看状态（剧集横条副标题用；不含「正在播放」，那把徽标已经在卡上） */
+function episodeStatusLabel(index: number): string {
+  const pct = episodeProgressMap.value.get(index)
+  if (pct != null) return pct >= 100 ? '已看完' : `已看 ${pct}%`
+  return watchedEpIndexes.value.has(index) ? '已看完' : '未观看'
+}
+
+// 剧集横条（设计稿 Chapters Section）：当前集前 1 集 + 后续，共 4 张；首尾自动夹取
+const STRIP_EPISODE_COUNT = 4
+const stripEpisodes = computed(() => {
+  const all = episodes.value
+  if (!all.length) return []
+  const start = Math.max(0, Math.min(currentIndex.value - 1, all.length - STRIP_EPISODE_COUNT))
+  return all.slice(start, start + STRIP_EPISODE_COUNT)
+})
+
+const panelNote = computed(() => {
+  const entry = cacheCurrent.value
+  if (entry?.status === 'completed') return '本集已缓存，可离线播放'
+  if (entry?.status === 'downloading' && cacheProgress.value) return `本集缓存中 ${cacheProgress.value.percent}%`
+  return '空格 播放/暂停 · ←/→ ±10 秒 · F 全屏'
+})
+
+const currentProgressLabel = computed(() => {
+  if (currentEpisodePct.value != null) return `${currentEpisodePct.value}%`
+  return watchedEpIndexes.value.has(currentIndex.value) ? '已看完' : '未观看'
+})
+
+const videoInfoRows = computed(() => [
+  { key: '线路', value: playFlag.value || '默认线路' },
+  { key: '画质', value: qualityBadge.value || '未知' },
+  { key: '片长', value: durationText.value || '—' },
+  { key: '进度', value: currentProgressLabel.value },
+])
+
+const posterStyle = computed(() => (filmPic.value ? { backgroundImage: `url(${proxyResourceUrl(filmPic.value)})` } : {}))
+
+function toggleAutoPlayNext() {
+  playerStore.autoPlayNext = !playerStore.autoPlayNext
+}
+
+// 舞台返回：有站内来路就回上一页，深链进入则退回详情（没有详情退首页）
+function backFromStage() {
+  if (window.history.state?.back) router.back()
+  else router.push(filmId.value ? `/detail/${filmId.value}` : '/')
+}
+
+// 「选集」动作：宽屏面板常驻只滚动定位；窄屏先展开面板再滚到它
+function focusEpisodePanel() {
+  if (!isWideLayout.value && !showEpisodes.value) {
+    showEpisodes.value = true
+    episodesRendered.value = true
+  }
+  nextTick(() => {
+    if (isWideLayout.value) scrollCurrentEpisodeIntoView()
+    else epPanelRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
+}
 </script>
 
 <template>
   <div ref="pageRef" class="player-page -no-drag">
     <div class="player-layout" :class="{ 'is-wide': isWideLayout && !isTorrent }">
+      <!-- 左列：舞台（播放器 + 元信息 + 剧集横条）；右列 = 播放列表面板 -->
+      <div class="stage-col">
       <!-- 面包屑：desktop 上收顶栏（topBarNavigation 缝）；TV/未注入端保留页内 -->
       <n-breadcrumb v-if="!getAppPlatform().topBarNavigation" class="breadcrumb">
         <n-breadcrumb-item @click="router.push('/')">
@@ -1694,6 +1864,20 @@ const {
         @drop.prevent="onSubtitleDrop"
       >
         <div ref="playerContainer" class="dplayer-host"></div>
+
+        <!-- 舞台顶栏（设计稿 Stage Top Bar）：返回 + 片名/集名，压在顶部渐变遮罩上。
+             pointer-events 只给内容，遮罩本身不吃视频点击 -->
+        <div class="stage-top">
+          <div class="stage-top-left">
+            <button class="stage-back" title="返回" @click="backFromStage">
+              <svg width="14" height="14" viewBox="0 0 16 16"><path d="M10 2L4 8l6 6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="stage-title-group">
+              <span class="stage-title">{{ filmName || '正在播放' }}</span>
+              <span class="stage-sub">{{ getEpisodeName(currentIndex) }}<template v-if="playFlag"> · {{ playFlag }}</template></span>
+            </div>
+          </div>
+        </div>
 
         <!-- 加载覆盖层 -->
         <div v-if="loading" class="loading-mask">
@@ -1785,6 +1969,8 @@ const {
         <!-- 右上工具组：默认整组收起，点最右侧小圆标展开（换源/字幕/磁力/投屏/去水印/字幕选项） -->
         <div v-if="showSubtitleMenu || showCastMenu || showWatermarkMenu" class="tools-backdrop" @click="showSubtitleMenu = false; showCastMenu = false; showWatermarkMenu = false"></div>
         <div class="media-tools" :class="{ collapsed: !toolsExpanded }">
+          <!-- 画质徽标（设计稿 HDR Chip）：实测/探测到的档位，未知时不占位 -->
+          <span v-if="qualityBadge" class="stage-chip" :title="`${qualityBadge} · 播放实测`">{{ qualityBadge }}</span>
           <button
             v-if="!isTorrent"
             class="tool-btn"
@@ -1946,87 +2132,183 @@ const {
         </button>
       </div>
 
-      <!-- 信息卡 -->
-      <div class="info-card">
-        <div class="info-poster" :style="filmPic ? { backgroundImage: `url(${proxyResourceUrl(filmPic)})` } : {}">
-          <n-icon v-if="!filmPic" :component="FilmOutline" class="info-poster-empty" />
-        </div>
-        <div class="info-body">
-          <div class="info-title font-display">{{ filmName || '加载中...' }}</div>
-          <div class="info-ep">{{ getEpisodeName(currentIndex) }}</div>
-          <div class="info-meta">
-            <span v-if="playFlag" class="info-meta-item">{{ playFlag }}</span>
-            <span v-if="playFlag && currentEpisodePct != null" class="info-meta-sep"></span>
-            <span v-if="currentEpisodePct != null" class="info-meta-item">已看 {{ currentEpisodePct }}%</span>
+      <!-- 正在播放元信息条（设计稿 Now Playing Meta）：片名 + 集数徽标 / 年份·线路·画质·片长 / 操作组 -->
+      <div class="now-meta">
+        <div class="now-left">
+          <div class="now-title-row">
+            <span class="now-title font-display">{{ filmName || '正在播放' }}</span>
+            <span v-if="!isTorrent" class="now-badge">{{ getEpisodeName(currentIndex) }}</span>
+            <span v-else class="now-badge">磁力</span>
+          </div>
+          <div class="now-sub">
+            <span v-if="filmYear" class="now-sub-item">{{ filmYear }}</span>
+            <span class="now-sub-item">{{ playFlag || (isTorrent ? '本地流' : '默认线路') }}</span>
+            <span v-if="qualityBadge" class="now-sub-item">{{ qualityBadge }}</span>
+            <span v-if="durationText" class="now-sub-item">{{ durationText }}</span>
+            <span v-if="!isTorrent" class="now-sub-item">共 {{ playUrls.length }} 集</span>
+            <span v-if="currentEpisodePct != null" class="now-sub-item now-sub-progress">已看 {{ currentEpisodePct }}%</span>
           </div>
         </div>
-        <button
-          v-if="filmId && !isTorrent"
-          class="fav-btn"
-          :class="{ 'is-fav': isFav }"
-          :title="isFav ? '取消收藏' : '收藏'"
-          @click="toggleFavorite"
-        >
-          <span v-if="isFav">★</span>
-          <span v-else>☆</span>
-        </button>
+        <div class="now-actions">
+          <button
+            v-if="filmId && !isTorrent"
+            class="now-btn"
+            :class="{ 'is-fav': isFav }"
+            :title="isFav ? '取消收藏' : '收藏'"
+            @click="toggleFavorite"
+          >
+            <n-icon :component="isFav ? Heart : HeartOutline" />
+            <span>{{ isFav ? '已收藏' : '收藏' }}</span>
+          </button>
+          <button v-if="!isTorrent" class="now-btn" title="展开播放列表" @click="focusEpisodePanel">
+            <n-icon :component="ListOutline" />
+            <span>选集</span>
+          </button>
+          <button v-if="filmPic" class="now-btn" title="生成分享海报" @click="openPosterShare()">
+            <n-icon :component="ShareSocialOutline" />
+            <span>分享</span>
+          </button>
+          <button
+            v-if="!isTorrent && features.cache"
+            class="now-icon-btn"
+            :title="cacheCurrent?.status === 'completed' ? '本集已缓存' : '缓存本集'"
+            :class="{ 'is-on': cacheCurrent?.status === 'completed' }"
+            @click="onCacheCurrent"
+          >
+            <n-icon :component="CloudDownloadOutline" />
+          </button>
+        </div>
       </div>
 
-      <!-- 快捷导航（torrent 模式单文件，无选集概念） -->
-      <div v-if="!isTorrent" class="quick-nav">
-        <button class="nav-item prev" :class="{ disabled: currentIndex === 0 || syncDisableControls }" @click="prevEpisode">
-          <svg width="16" height="16" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
-          <span>上一集</span>
-        </button>
-        <button class="nav-item center" :class="{ disabled: syncDisableControls }" @click="toggleEpisodes">
-          <span class="nav-label-main">{{ isWideLayout ? `第 ${currentIndex + 1} 集` : (showEpisodes ? '收起' : '选集') }}</span>
-          <span class="nav-count">{{ isWideLayout ? `共 ${playUrls.length} 集` : `${currentIndex + 1}/${playUrls.length}` }}</span>
-        </button>
-        <button class="nav-item next" :class="{ disabled: currentIndex >= playUrls.length - 1 || syncDisableControls }" @click="nextEpisode">
-          <span>下一集</span>
-          <svg width="16" height="16" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
-        </button>
+      <!-- 剧集横条（设计稿 Chapters Section）：当前集前后一屏，点卡片直接切集 -->
+      <section v-if="!isTorrent && stripEpisodes.length" class="ep-strip">
+        <div class="strip-head">
+          <div class="strip-head-left">
+            <span class="strip-title">剧集</span>
+            <span class="strip-count">共 {{ playUrls.length }} 集</span>
+          </div>
+          <button v-if="!isWideLayout" class="strip-all" @click="focusEpisodePanel">全部</button>
+        </div>
+        <div class="strip-cards">
+          <button
+            v-for="ep in stripEpisodes"
+            :key="ep.index"
+            class="strip-card"
+            :class="{ active: ep.index === currentIndex }"
+            :title="getEpisodeName(ep.index)"
+            @click="switchEpisode(ep.index)"
+          >
+            <span class="strip-thumb" :style="posterStyle">
+              <n-icon v-if="!filmPic" :component="FilmOutline" />
+            </span>
+            <span class="strip-scrim"></span>
+            <span v-if="ep.index === currentIndex" class="strip-now">
+              <svg width="9" height="9" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5l7 4.5-7 4.5V1.5z" fill="currentColor"/></svg>
+              正在播放
+            </span>
+            <span class="strip-name">{{ getEpisodeName(ep.index) }}</span>
+            <span class="strip-sub">{{ episodeStatusLabel(ep.index) }}</span>
+          </button>
+        </div>
+      </section>
       </div>
 
-      <!-- 选集列表（宽屏布局下常驻右侧，见 .player-layout.is-wide） -->
-      <aside v-if="!isTorrent && episodesRendered" v-show="showEpisodes || isWideLayout" ref="epListRef" class="ep-list side-col">
-        <!-- 面板头（设计稿 Episode Panel Header）：标题 + 总数 + 区间控制 -->
-        <div class="ep-panel-head">
-          <span class="ep-panel-title font-display">选集</span>
-          <span class="ep-panel-count">{{ playUrls.length }} 集</span>
-          <div v-if="episodeRanges.length && !useRangeStepper" class="ep-panel-ranges">
+      <!-- 播放列表面板（设计稿 Player Side Panel：宽屏常驻右侧，窄屏点「选集」展开在下方） -->
+      <aside v-if="!isTorrent && episodesRendered" v-show="showEpisodes || isWideLayout" ref="epPanelRef" class="side-panel side-col">
+        <div class="sp-head">
+          <div class="sp-head-left">
+            <span class="sp-title">播放列表</span>
+            <span class="sp-count">{{ filteredEpisodes.length }} 集</span>
+          </div>
+          <button
+            class="sp-sort"
+            :class="{ desc: episodeSortDesc }"
+            :title="episodeSortDesc ? '当前倒序，点击切正序' : '当前正序，点击切倒序'"
+            @click="toggleEpisodeSort"
+          >
+            <n-icon :component="SwapVerticalOutline" />
+          </button>
+        </div>
+
+        <div class="sp-tabs">
+          <button
+            v-for="t in episodeTabs"
+            :key="t.key"
+            class="sp-tab"
+            :class="{ active: episodeFilter === t.key }"
+            @click="setEpisodeFilter(t.key)"
+          >{{ t.label }}</button>
+        </div>
+
+        <!-- 区间分段（>50 集；筛选/排序时不显示，避免下标错位） -->
+        <div v-if="episodeRanges.length && episodeFilter === 'all'" class="sp-ranges">
+          <template v-if="!useRangeStepper">
             <button
               v-for="(r, i) in episodeRanges"
               :key="i"
               class="ep-range"
               :class="{ active: i === activeRangeIndex }"
-              @click="activeRangeIndex = i"
+              @click="selectRange(i)"
             >{{ r.start + 1 }}–{{ r.end + 1 }}</button>
-          </div>
-          <div v-else-if="useRangeStepper" class="eps-stepper">
-            <button class="stepper-btn" :disabled="activeRangeIndex === 0" aria-label="上一段" @click="activeRangeIndex--">
+          </template>
+          <template v-else>
+            <button class="stepper-btn" :disabled="activeRangeIndex === 0" aria-label="上一段" @click="selectRange(activeRangeIndex - 1)">
               <svg width="11" height="11" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
             </button>
             <span class="stepper-label">{{ currentRangeLabel }}</span>
-            <button class="stepper-btn" :disabled="activeRangeIndex === episodeRanges.length - 1" aria-label="下一段" @click="activeRangeIndex++">
+            <button class="stepper-btn" :disabled="activeRangeIndex === episodeRanges.length - 1" aria-label="下一段" @click="selectRange(activeRangeIndex + 1)">
               <svg width="11" height="11" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
             </button>
-          </div>
+          </template>
         </div>
-        <div class="ep-grid">
+
+        <div ref="epListRef" class="sp-rows">
           <button
             v-for="ep in displayedEpisodes"
             :key="ep.index"
             :data-episode-index="ep.index"
-            class="ep"
-            :class="{ active: ep.index === currentIndex, disabled: syncDisableControls }" :disabled="syncDisableControls"
-            :title="ep.name"
+            class="sp-row"
+            :class="{ active: ep.index === currentIndex, disabled: syncDisableControls }"
+            :disabled="syncDisableControls"
+            :title="getEpisodeName(ep.index)"
             @click="switchEpisode(ep.index)"
           >
-            <span class="ep-badge" :class="{ watched: watchedEpIndexes.has(ep.index) }">{{ ep.index + 1 }}</span>
-            <span class="ep-name">{{ ep.name || `第${ep.index + 1}集` }}</span>
-            <svg v-if="watchedEpIndexes.has(ep.index)" class="ep-check" width="11" height="11" viewBox="0 0 12 12" aria-label="已看"><path d="M2 6.5L4.8 9 10 3.5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <svg v-if="ep.index === currentIndex" class="ep-playing" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5l7 4.5-7 4.5V1.5z" fill="currentColor"/></svg>
+            <span class="sp-thumb" :style="posterStyle">
+              <n-icon v-if="!filmPic" :component="FilmOutline" />
+            </span>
+            <span class="sp-row-meta">
+              <span class="sp-row-name">{{ getEpisodeName(ep.index) }}</span>
+              <span class="sp-row-sub" :class="{ watched: episodeWatched(ep.index) }">{{ episodeSubLabel(ep.index) }}</span>
+            </span>
+            <n-icon v-if="ep.index === currentIndex" :component="PlayOutline" class="sp-row-playing" />
+          </button>
+          <div v-if="!displayedEpisodes.length" class="sp-empty">没有符合条件的剧集</div>
+        </div>
+
+        <div class="sp-note">
+          <n-icon :component="InformationCircleOutline" />
+          <span>{{ panelNote }}</span>
+        </div>
+
+        <div class="sp-info">
+          <div class="sp-info-title">视频信息</div>
+          <div v-for="row in videoInfoRows" :key="row.key" class="sp-info-row">
+            <span class="sp-info-key">{{ row.key }}</span>
+            <span class="sp-info-value">{{ row.value }}</span>
+          </div>
+        </div>
+
+        <div class="sp-spacer"></div>
+
+        <div class="sp-footer">
+          <div class="sp-divider"></div>
+          <button class="sp-footer-row" role="switch" :aria-checked="playerStore.autoPlayNext" @click="toggleAutoPlayNext">
+            <span>自动播放下一集</span>
+            <span class="sp-toggle" :class="{ on: playerStore.autoPlayNext }"><i></i></span>
+          </button>
+          <button class="sp-footer-row" title="搜索/加载外挂字幕" @click="showSubtitleSearch = true">
+            <span>字幕</span>
+            <span class="sp-footer-value">{{ subtitle.loadedName.value || '未加载' }}</span>
           </button>
         </div>
       </aside>
@@ -2038,9 +2320,10 @@ const {
 </template>
 
 <style scoped>
-.player-page { padding: 24px; }
+/* 上下 32 / 左右 20：重设计时收成 16px 上下过挤，24 仍显贴边，按用户反馈再放宽 */
+.player-page { padding: 32px 20px; }
 /* 窄窗口：单列上下堆叠；宽窗口（.is-wide，由 ResizeObserver 按页面可用宽判定，非屏幕分辨率）：
-   左列 = 面包屑/播放器/信息/缓存/导航，右列 = 选集面板常驻 sticky */
+   左列 = 舞台（面包屑 / 播放器 / 元信息 / 剧集横条），右列 = 播放列表面板常驻 sticky */
 .player-layout {
   max-width: 1100px;
   margin: 0 auto;
@@ -2051,23 +2334,22 @@ const {
 }
 .player-layout.is-wide {
   max-width: 1520px;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr) 320px;
 }
-/* 宽屏左列各块固定占第 1 列；选集面板独占第 2 列并跨全部行。
-   注意只能写死行数（当前左列 5 块）：网格行全是隐式的，1 / -1 的负数
-   只数显式网格、会退化成 span 1。左列增减块数时必须同步这里。 */
-.player-layout.is-wide > :not(.side-col) { grid-column: 1; }
+.stage-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+/* 面板独占右侧：sticky 且自身可伸缩（头部/脚注固定，行区滚动） */
 .player-layout.is-wide > .side-col {
   grid-column: 2;
-  grid-row: 1 / 6;
   position: sticky;
   top: 0;
-  /* 可视高度 = 视口 - 顶栏 48 - 底部播放条 64 - 余量 */
-  max-height: calc(100vh - 136px);
-  padding: 12px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  /* 高度 = 视口 - 顶栏 48 - 底部播放条 64 - 页面上下留白 64 */
+  height: calc(100vh - 176px);
+  max-height: calc(100vh - 176px);
 }
 
 /* 面包屑 */
@@ -2099,6 +2381,81 @@ const {
 }
 .dp-wrap :deep(.dplayer-video-current) {
   background: #000;
+}
+
+/* 舞台顶栏（设计稿 Stage Top Bar + Top Scrim）：返回 + 片名/集名，
+   压在 110px 顶部渐变上；遮罩不吃指针事件，只有内容可点 */
+.stage-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 110px;
+  padding: 0 16px;
+  background: linear-gradient(180deg, rgba(5, 6, 10, 0.92) 0%, rgba(5, 6, 10, 0) 100%);
+  pointer-events: none;
+  z-index: 40;
+}
+.stage-top-left {
+  height: 54px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+  min-width: 0;
+  /* 右侧给工具组留出安全区（工具组绝对定位在右上） */
+  max-width: 45%;
+}
+.stage-back {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: #e8eaf0;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+}
+.stage-back:hover { background: rgba(255, 255, 255, 0.22); transform: scale(1.06); }
+.stage-back:active { transform: scale(0.95); }
+.stage-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.stage-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f3f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stage-sub {
+  font-size: 10.5px;
+  color: #b9becb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 画质徽标（设计稿 HDR Chip） */
+.stage-chip {
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #d7dbe4;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  flex: none;
 }
 
 /* 加载覆盖层 */
@@ -2177,11 +2534,11 @@ const {
 .quick-skip-btn:hover { background: var(--accent); transform: scale(1.04); }
 .quick-skip-btn:active { transform: scale(0.97); }
 
-/* GIF 录制/生成角标（左上角，避开 DPlayer 控件区） */
+/* GIF 录制/生成角标（左上角，让开舞台顶栏的片名，避开 DPlayer 控件区） */
 .gif-status-badge {
   position: absolute;
-  top: 12px;
-  left: 12px;
+  top: 62px;
+  left: 16px;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -2286,12 +2643,12 @@ const {
 /* 右上工具组：字幕 / 磁力 / 弹出菜单 */
 .media-tools {
   position: absolute;
-  top: 14px;
-  right: 14px;
+  top: 13px;
+  right: 16px;
   z-index: 60;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 .tools-backdrop {
   position: fixed;
@@ -2299,37 +2656,38 @@ const {
   z-index: 55;
 }
 .tool-btn {
-  padding: 5px 14px;
-  border-radius: 16px;
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: 12px;
-  cursor: pointer;
-  transition: background 0.2s, color 0.2s, transform 0.15s;
+  height: 26px;
+  padding: 0 11px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #e8eaf0;
+  font-size: 11.5px;
+  font-weight: 500;
+  backdrop-filter: blur(6px);
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, transform 0.15s;
 }
 .tool-btn:hover { background: var(--accent); color: #fff; transform: scale(1.04); }
 .tool-btn:active { transform: scale(0.97); }
-.tool-chevron { padding: 5px 8px; }
-.tool-chevron.open { background: var(--accent); color: #fff; border-color: var(--accent); }
+.tool-chevron { padding: 0 7px; }
+.tool-chevron.open { background: var(--accent); color: #fff; }
 .tool-chevron svg { transition: transform 0.2s; }
 .tool-chevron.open svg { transform: rotate(180deg); }
 
 /* 收起/展开：默认整组收起只留最右小圆标；胶囊淡出+右移（右缘锚定，小圆标位置不动） */
-.tool-toggle { padding: 6px 9px; }
+.tool-toggle { height: 26px; padding: 0 8px; }
 .tool-toggle svg { transition: transform 0.2s; }
 .media-tools:not(.collapsed) .tool-toggle svg { transform: rotate(180deg); }
 .media-tools .tool-btn {
   transition: background 0.2s, color 0.2s, transform 0.15s, opacity 0.18s ease, visibility 0.18s;
 }
+/* 收起时整组不占位（display:none）：否则隐藏胶囊的宽度把画质徽标推到舞台中间 */
 .media-tools.collapsed .tool-btn:not(.tool-toggle) {
-  opacity: 0;
-  transform: translateX(8px);
-  visibility: hidden;
-  pointer-events: none;
+  display: none;
 }
 
 .tools-menu {
@@ -2446,167 +2804,290 @@ const {
 .outro-skip-btn:active { transform: scale(0.97); }
 @keyframes outro-fade-in { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
 
-/* 信息卡 */
-.info-card {
+/* 正在播放元信息条（设计稿 Now Playing Meta） */
+.now-meta {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 14px 18px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 14px;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 56px;
 }
-.info-poster {
-  width: 64px;
-  height: 78px;
-  border-radius: 9px;
+.now-left {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.now-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.now-title {
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.now-badge {
+  flex: none;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--accent) 16%, transparent);
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.now-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.now-sub-item + .now-sub-item::before {
+  content: '·';
+  margin-right: 8px;
+  color: color-mix(in srgb, var(--text-muted) 55%, transparent);
+}
+.now-sub-progress { color: var(--success); }
+.now-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.now-btn {
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+}
+.now-btn .n-icon { font-size: 13px; color: var(--text-secondary); }
+.now-btn:hover { background: var(--bg-hover); border-color: var(--border-hover); }
+.now-btn.is-fav {
+  border-color: color-mix(in oklab, var(--accent) 35%, transparent);
+  background: color-mix(in oklab, var(--accent) 14%, transparent);
+  color: var(--accent-text);
+}
+.now-btn.is-fav .n-icon { color: var(--accent-text); }
+.now-icon-btn {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+}
+.now-icon-btn:hover { background: var(--bg-hover); border-color: var(--border-hover); color: var(--text-primary); }
+.now-icon-btn.is-on { color: var(--success); }
+
+/* 剧集横条（设计稿 Chapters Section）：16:9 缩略卡 + 底部渐变 + 正在播放徽标 */
+.ep-strip { display: flex; flex-direction: column; gap: 8px; }
+.strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.strip-head-left { display: flex; align-items: center; gap: 8px; }
+.strip-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.strip-count { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.strip-all {
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-out);
+}
+.strip-all:hover { color: var(--accent-text); }
+.strip-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 900px) {
+  .strip-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.strip-card {
+  position: relative;
+  display: block;
+  padding: 0;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: #eef1f7;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+}
+.strip-card:hover { border-color: var(--border-hover); transform: translateY(-1px); }
+.strip-card.active { border-color: var(--accent); }
+.strip-thumb {
+  position: absolute;
+  inset: 0;
   background-color: var(--bg-elevated);
   background-size: cover;
   background-position: center;
-  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  color: var(--text-secondary);
+  font-size: 22px;
+  opacity: 0.9;
 }
-.info-poster-empty {
-  width: 100%; height: 100%;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 34px; opacity: 0.18; color: var(--text-secondary);
+.strip-card.active .strip-thumb { opacity: 1; }
+.strip-scrim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 64%;
+  background: linear-gradient(180deg, rgba(5, 6, 10, 0) 0%, rgba(5, 6, 10, 0.87) 100%);
 }
-.info-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+.strip-now {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  height: 19px;
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
-}
-.info-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--text-primary);
-  letter-spacing: -0.01em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.info-ep {
-  font-size: 13px;
-  color: var(--accent);
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--on-primary, #fff);
+  font-size: 9px;
   font-weight: 600;
 }
-/* 设计稿 Episode Meta：线路 · 已看 N% 点分隔小字 */
-.info-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--text-muted);
+.strip-name {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #f2f4f8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.strip-sub {
+  position: absolute;
+  left: 9px;
+  bottom: 7px;
+  font-size: 10px;
+  color: #c3c9d6;
   font-variant-numeric: tabular-nums;
 }
-.info-meta-sep {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--text-muted) 60%, transparent);
-}
-.fav-btn {
-  margin-left: auto;
-  align-self: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border-radius: 9px;
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.15s;
-  flex-shrink: 0;
-}
-.fav-btn:hover, .fav-btn.tv-focused { border-color: var(--accent); color: var(--accent); }
-.fav-btn.is-fav {
-  background: var(--accent);
-  border-color: transparent;
-  color: var(--on-primary, #fff);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 4px 12px color-mix(in oklab, var(--accent) 30%, transparent);
-}
 
-/* 快捷导航 */
-.quick-nav { display: flex; gap: 10px; }
-.nav-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 16px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-.nav-item:hover:not(.disabled) { border-color: var(--accent); color: var(--accent); }
-.nav-item.disabled { opacity: 0.35; pointer-events: none; }
-.nav-item.center { flex: 1; flex-direction: column; gap: 2px; }
-.nav-label-main { font-size: 14px; font-weight: 600; color: var(--text-primary); }
-.nav-count { font-size: 11px; color: var(--text-muted); }
-
-/* 选集列表（设计稿 Episode Sidebar：行式列表） */
-/* position:relative 让列表成为按钮的 offsetParent，滚动定位走 offsetTop 布局坐标（宽屏态为 sticky 同样成立） */
-.ep-list { position: relative; max-height: 420px; overflow-y: auto; }
-.ep-grid {
+/* 播放列表面板（设计稿 Player Side Panel）：头部 / tabs / 行区滚动 / 视频信息 / 脚注 */
+.side-panel {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-}
-.ep {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 5px 8px 5px 5px;
-  border-radius: 10px;
-  border: 1px solid transparent;
+  /* 设计稿 Panel 垂直间距 12 */
+  gap: 12px;
+  min-height: 0;
+  padding: 14px;
+  overflow: hidden;
+  /* 窄屏「全部」滚动定位时让开全局顶栏（48px + 页面留白 32） */
+  scroll-margin-top: 80px;
   background: var(--bg-surface);
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all 0.15s;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
 }
-/* 面板头（设计稿 Episode Panel Header）：标题 + 总数 + 区间控制 */
-.ep-panel-head {
+.sp-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  margin-bottom: 8px;
-  min-width: 0;
+  height: 24px;
 }
-.ep-panel-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--text-primary);
-  flex-shrink: 0;
-}
-.ep-panel-count {
-  font-size: 11px;
-  color: var(--text-muted);
-  flex-shrink: 0;
+.sp-head-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.sp-title { font-size: 13.5px; font-weight: 600; color: var(--text-primary); }
+.sp-count {
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.ep-panel-ranges {
-  margin-left: auto;
+.sp-sort {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 14px;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.sp-sort:hover { background: var(--bg-hover); color: var(--text-primary); }
+.sp-sort.desc { color: var(--accent-text); }
+.sp-tabs {
+  display: flex;
+  gap: 2px;
+  height: 28px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--bg-elevated);
+}
+.sp-tab {
+  flex: 1;
+  height: 24px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.sp-tab:hover { color: var(--text-secondary); }
+.sp-tab.active { background: var(--bg-active); color: var(--text-primary); font-weight: 600; }
+.sp-ranges {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--bg-elevated);
   min-width: 0;
   overflow-x: auto;
 }
@@ -2626,17 +3107,6 @@ const {
 }
 .ep-range:hover { color: var(--text-primary); }
 .ep-range.active { background: var(--bg-active); color: var(--text-primary); font-weight: 600; }
-/* 步进器（>8 段降级，与详情页同规则） */
-.eps-stepper {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--bg-elevated);
-  flex-shrink: 0;
-}
 .stepper-btn {
   width: 24px;
   height: 22px;
@@ -2661,64 +3131,158 @@ const {
   font-weight: 600;
   white-space: nowrap;
 }
-/* 宽屏面板：头部吸顶（滚动容器是 aside 自身，负 margin 盖掉 12px 面板 padding） */
-.player-layout.is-wide .ep-panel-head {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  margin: -12px -12px 8px;
-  padding: 12px 12px 6px;
-  background: var(--bg-surface);
+/* position:relative 让行区成为按钮的 offsetParent，滚动定位走 offsetTop 布局坐标 */
+/* 面板是定高 flex 列，行区（flex:1 1 auto）的内容基准高度可达数千 px（50 行/段，
+   千集长剧 + 区间条），默认 flex-shrink:1 会按比例把其余行一起压缩——实测 >50 集时
+   .sp-ranges 被压到 3.3px，区间步进器整行不可见，长剧就再也翻不出当前段。
+   除行区外一律 flex:none，只让行区吸收负空间。 */
+.sp-head,
+.sp-tabs,
+.sp-ranges,
+.sp-note,
+.sp-info,
+.sp-spacer,
+.sp-footer { flex: 0 0 auto; }
+.sp-rows {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-height: 60px;
+  overflow-y: auto;
 }
-/* 「已看」状态降噪：集号 badge 变绿 + 对勾（千集剧下绿胶囊是纯噪音） */
-.ep-badge.watched {
-  color: var(--success);
-  background: color-mix(in oklab, var(--success) 12%, var(--bg-elevated));
+.player-layout:not(.is-wide) .side-panel { max-height: calc(100vh - 232px); }
+.player-layout:not(.is-wide) .sp-rows { max-height: 420px; }
+.sp-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 54px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out);
 }
-.ep-check {
-  color: var(--success);
-  flex-shrink: 0;
-}
-.ep:hover:not(.disabled) { border-color: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--text-primary); }
-.ep.disabled { opacity: 0.35; pointer-events: none; }
-.ep.active {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-  color: var(--accent);
-  font-weight: 600;
-}
-/* 集号 badge（设计稿 Episode Badge 34×28 r7） */
-.ep-badge {
-  width: 34px;
-  height: 28px;
-  border-radius: 7px;
-  display: inline-flex;
+.sp-row:hover:not(.disabled) { background: var(--bg-hover); }
+.sp-row.active { background: color-mix(in oklab, var(--accent) 14%, transparent); }
+.sp-row.disabled { opacity: 0.4; pointer-events: none; }
+.sp-thumb {
+  width: 52px;
+  height: 32px;
+  flex: none;
+  display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 5px;
+  background-color: var(--bg-elevated);
+  background-size: cover;
+  background-position: center;
+  color: var(--text-muted);
+  font-size: 14px;
 }
-.ep.active .ep-badge {
-  background: var(--accent);
-  color: var(--on-primary, #fff);
-  font-weight: 700;
-}
-.ep-name {
+.sp-row-meta {
   flex: 1;
   min-width: 0;
-  text-align: left;
-  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sp-row-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ep-playing {
-  color: var(--accent);
-  flex-shrink: 0;
+.sp-row.active .sp-row-name { color: var(--text-primary); }
+.sp-row-sub { font-size: 10px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.sp-row-sub.watched { color: color-mix(in oklab, var(--success) 70%, var(--text-muted)); }
+.sp-row-playing { flex: none; font-size: 14px; color: var(--accent-text); }
+.sp-empty { padding: 18px 8px; text-align: center; font-size: 11.5px; color: var(--text-muted); }
+.sp-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 10px;
 }
+.sp-note .n-icon { flex: none; font-size: 11px; }
+.sp-note span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-info { display: flex; flex-direction: column; gap: 6px; }
+.sp-info-title { font-size: 11.5px; font-weight: 600; color: var(--text-muted); }
+.sp-info-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 10.5px;
+}
+.sp-info-key { color: var(--text-muted); }
+.sp-info-value {
+  max-width: 62%;
+  color: var(--text-secondary);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-spacer { flex: 1 1 auto; min-height: 4px; }
+.sp-footer { display: flex; flex-direction: column; gap: 8px; }
+.sp-divider { height: 1px; background: var(--border); }
+.sp-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.sp-footer-row:hover { color: var(--text-primary); }
+.sp-footer-value {
+  max-width: 60%;
+  color: var(--text-secondary);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-toggle {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--bg-active);
+  transition: background var(--duration-fast) var(--ease-out);
+}
+.sp-toggle i {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: left var(--duration-fast) var(--ease-out);
+}
+.sp-toggle.on { background: var(--accent); }
+.sp-toggle.on i { left: 16px; }
 
 .cast-menu { min-width: 260px; max-height: 320px; overflow-y: auto; }
 .cast-error { color: var(--danger); cursor: default; }
