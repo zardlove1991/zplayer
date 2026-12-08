@@ -8,6 +8,8 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use url::Url;
 
+use crate::proxy_probe;
+
 /// 全局复用连接池（不设总超时——按请求经 RequestBuilder::timeout 指定）；
 /// 每请求新建 Client 会丢 TLS 会话复用（受限域名逐请求握手的实测浪费）。
 /// pub(crate)：cache_cmd 下载器复用同一池（P4 Task 3 Phase A）。
@@ -50,6 +52,11 @@ pub struct HttpFetchInput {
     /// （探测批量取消 signal → key 映射在 tauri.ts 桥层完成）。
     #[serde(default)]
     pub cancel_key: Option<String>,
+    /// 该 host 是否允许走本地代理（渲染层 host-policy.js 的 hostNeedsProxy 判定后传入）。
+    /// true 时探测常见本地代理端口并挂上；探测不到则直连（与 Electron 主进程同语义）。
+    /// Rust 侧不建第二份域名表。
+    #[serde(default)]
+    pub use_proxy: bool,
 }
 
 fn default_method() -> String { "GET".into() }
@@ -136,7 +143,16 @@ async fn do_http_fetch(input: HttpFetchInput) -> Result<HttpFetchOutput, String>
     if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "DELETE" | "HEAD" | "OPTIONS" | "PROPFIND" | "PROPPATCH" | "MKCOL") {
         return Err("不允许的 HTTP 方法".into());
     }
-    let mut request = HTTP_CLIENT
+    // 代理决策来自渲染层 host-policy（use_proxy）；探测不到本地代理就退回直连 client
+    let client = if input.use_proxy {
+        match proxy_probe::probe().await {
+            Some(target) => proxy_probe::client_for(&target).unwrap_or_else(|_| HTTP_CLIENT.clone()),
+            None => HTTP_CLIENT.clone(),
+        }
+    } else {
+        HTTP_CLIENT.clone()
+    };
+    let mut request = client
         .request(
             reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?,
             url,

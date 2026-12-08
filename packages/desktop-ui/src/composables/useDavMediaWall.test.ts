@@ -139,6 +139,88 @@ describe('useDavMediaWall', () => {
     expect(wall.infos.get('/A.mp4')).toMatchObject({ imageKind: 'frame' })
   })
 
+  it('海报地址经 resolvePoster 代取（image.tmdb.org 直连被墙）', async () => {
+    const resolvePoster = vi.fn(async (url: string) => `data:image/jpeg;base64,${url}`)
+    const wall = useDavMediaWall({
+      proxyUrl: p => `proxy:${p}`,
+      getApiKey: () => 'k',
+      tmdb: async () => ({ posterUrl: 'https://image.tmdb.org/t/p/w185/x.jpg', year: '2014', voteAverage: 8.7 }),
+      resolvePoster,
+    })
+    wall.request(video, [])
+    await flush()
+    expect(resolvePoster).toHaveBeenCalledWith('https://image.tmdb.org/t/p/w342/x.jpg')
+    expect(wall.infos.get('/A.mp4')).toMatchObject({
+      state: 'ready',
+      imageKind: 'poster',
+      imageUrl: 'data:image/jpeg;base64,https://image.tmdb.org/t/p/w342/x.jpg',
+      year: '2014',
+      vote: 8.7,
+    })
+    expect(wall.degraded.value).toBeNull()
+  })
+
+  it('代取失败 → 降级抽帧并记 poster-failed（不再静默）', async () => {
+    const wall = useDavMediaWall({
+      proxyUrl: p => `proxy:${p}`,
+      getApiKey: () => 'k',
+      tmdb: async () => ({ posterUrl: 'https://image.tmdb.org/t/p/w185/x.jpg' }),
+      resolvePoster: async () => '',
+      extractFrame: async () => 'data:image/jpeg;base64,xx',
+    })
+    wall.request(video, [])
+    await flush()
+    expect(wall.infos.get('/A.mp4')).toMatchObject({ imageKind: 'frame' })
+    expect(wall.degraded.value).toMatchObject({ reason: 'poster-failed', count: 1 })
+  })
+
+  it('未配 Key → 记 no-key；TMDB 请求抛错 → 记 request-failed', async () => {
+    const noKey = useDavMediaWall({
+      proxyUrl: p => `proxy:${p}`,
+      getApiKey: () => '',
+      extractFrame: async () => null,
+    })
+    noKey.request(video, [])
+    await flush()
+    expect(noKey.degraded.value).toMatchObject({ reason: 'no-key', count: 1 })
+
+    const failed = useDavMediaWall({
+      proxyUrl: p => `proxy:${p}`,
+      getApiKey: () => 'k',
+      tmdb: async () => { throw new Error('network down') },
+      extractFrame: async () => null,
+    })
+    failed.request(video, [])
+    await flush()
+    expect(failed.degraded.value).toMatchObject({ reason: 'request-failed', count: 1 })
+  })
+
+  it('TMDB 命中但本身没海报 → 不算降级（内容缺图不该弹提示）', async () => {
+    const wall = useDavMediaWall({
+      proxyUrl: p => `proxy:${p}`,
+      getApiKey: () => 'k',
+      tmdb: async () => ({ year: '2014' }),
+      extractFrame: async () => 'data:image/jpeg;base64,xx',
+    })
+    wall.request(video, [])
+    await flush()
+    expect(wall.infos.get('/A.mp4')).toMatchObject({ imageKind: 'frame' })
+    expect(wall.degraded.value).toBeNull()
+  })
+
+  it('reset 清空降级提示（不把上个目录的失败带过来）', async () => {
+    const wall = useDavMediaWall({
+      proxyUrl: p => `proxy:${p}`,
+      getApiKey: () => '',
+      extractFrame: async () => null,
+    })
+    wall.request(video, [])
+    await flush()
+    expect(wall.degraded.value).not.toBeNull()
+    wall.reset()
+    expect(wall.degraded.value).toBeNull()
+  })
+
   it('reset 后迟到的 TMDB 结果不回填', async () => {
     let resolveTmdb!: (v: any) => void
     const wall = useDavMediaWall({

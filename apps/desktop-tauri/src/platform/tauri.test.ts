@@ -100,6 +100,20 @@ describe('TauriPlatform 适配器回归锁（P4 审核缺口）', () => {
     expect((invokeMock.mock.calls[1][1] as any).input.maxBodyBytes).toBeUndefined()
   })
 
+  it('network.request 按 host-policy 传 useProxy：TMDB / 图床为 true，普通域名为 false', async () => {
+    await platform.network.request({ url: 'https://api.themoviedb.org/3/search/multi' })
+    await platform.network.request({ url: 'https://image.tmdb.org/t/p/w342/x.jpg' })
+    await platform.network.request({ url: 'https://example.com/a' })
+    await platform.network.request({ url: 'not-a-url' })
+
+    const inputs = invokeMock.mock.calls.map(c => (c[1] as any).input)
+    expect(inputs[0].useProxy).toBe(true)
+    expect(inputs[1].useProxy).toBe(true)
+    expect(inputs[2].useProxy).toBe(false)
+    // URL 解析失败按不代理处理（与 shouldUseIpc 同口径），不能让 Rust 白扫一遍端口
+    expect(inputs[3].useProxy).toBe(false)
+  })
+
   it('probeFetch：http_fetch 前缀模式回传 PlatformProbeResponse，input 带 maxReadBytes/cancelKey，补 UA/Referer 头', async () => {
     invokeMock.mockResolvedValueOnce({
       statusCode: 200,

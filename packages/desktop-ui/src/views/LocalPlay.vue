@@ -58,6 +58,7 @@ import { groupDavVideos, sortDavEntries, type DavSeries } from '@/utils/dav-grou
 import LocalPlayerStage from '@/components/local/LocalPlayerStage.vue'
 import type { MusicSong } from '@zplayer/shared/music'
 import { getDesktopPlatform } from '@/platform/current'
+import { fetchResourceAsDataUrl } from '@/api/http'
 import DriveTab from './drive/DriveTab.vue'
 
 interface LocalFile {
@@ -422,8 +423,23 @@ const davWall = useDavMediaWall({
   },
   getApiKey: () => settingStore.tmdbApiKey || '',
   tmdb: (key, title, year) => tmdbSearch(key, title, year),
+  // 海报图床 image.tmdb.org 国内直连被墙：交主进程代取（走本地代理）转 data URL，
+  // 取不到时它回填原地址，由 <img> onerror 走降级链并出提示。
+  resolvePoster: url => fetchResourceAsDataUrl(url),
   // 缓存键带账号 id：不同账号的同名文件不能串图
   cacheKeyOf: href => `${davActive.value?.accId || ''}:${href}`,
+})
+
+/** TMDB 链路降级提示：原来静默退化成抽帧，用户只看到封面糊，不知道原因 */
+const davWallNotice = computed(() => {
+  const d = davWall.degraded.value
+  if (!d) return ''
+  const base = d.reason === 'no-key'
+    ? '未配置 TMDB Key，封面已降级为视频抽帧（设置 → TMDB 配置）'
+    : d.reason === 'request-failed'
+      ? 'TMDB 请求失败（网络或代理不通），封面已降级为视频抽帧'
+      : 'TMDB 海报加载失败，封面已降级为视频抽帧'
+  return d.count > 1 ? `${base}（${d.count} 项）` : base
 })
 
 /** WebDAV 音乐刮削：标签 → 同名 .lrc → 在线封面/歌词；与媒体墙共用代理与缓存口径 */
@@ -1440,6 +1456,11 @@ onUnmounted(() => {
             <input v-model="davFilterKeyword" placeholder="筛选当前目录（片名 / 文件名）…">
           </label>
 
+          <div v-if="davWallNotice" class="lp-dav-notice">
+            <component :is="AlertCircleOutline" class="lp-alert-icon" />
+            {{ davWallNotice }}
+          </div>
+
           <div v-if="davViewMode === 'wall'" class="dav-grid">
             <DavMediaCard
               v-for="e in davFilteredDirs"
@@ -1824,6 +1845,20 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 .lp-alert-icon { width: 14px; height: 14px; flex-shrink: 0; }
+
+/* TMDB 降级提示：不是错误（浏览不受影响），用 warning 色与 lp-alert 的 danger 区分 */
+.lp-dav-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border: 1px solid color-mix(in oklab, var(--warning) 26%, transparent);
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--warning) 8%, transparent);
+  color: var(--warning);
+  font-size: 12px;
+  flex-shrink: 0;
+}
 
 .lp-meta {
   display: flex;

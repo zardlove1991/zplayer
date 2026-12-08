@@ -20,7 +20,7 @@ encoding_rs = "0.8"
 rfd = "0.15"
 open = "5"
 # cancel_key 取消面（Notify 信号竞速 + select! 宏）；time = 缓存下载空闲超时（P4 Task 3）
-tokio = { version = "1", default-features = false, features = ["sync", "macros", "time", "rt", "rt-multi-thread", "net"] }
+tokio = { version = "1", default-features = false, features = ["sync", "macros", "time", "rt", "rt-multi-thread", "net", "io-util"] }
 # Edge TTS 哑管道：需自定义 Origin/UA 握手头（浏览器 WebSocket 做不到）+ WS 帧透传
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 futures-util = "0.3"

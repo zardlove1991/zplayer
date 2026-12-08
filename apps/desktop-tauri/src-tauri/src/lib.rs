@@ -16,6 +16,7 @@ pub mod http_cmd;
 pub mod local_http;
 pub mod media_cmd;
 pub mod multiwindow_cmd;
+pub mod proxy_probe;
 pub mod tv_pairing_cmd;
 pub mod tvbox_cmd;
 mod shortcuts_cmd;

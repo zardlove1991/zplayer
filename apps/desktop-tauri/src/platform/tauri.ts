@@ -12,7 +12,7 @@ import type { DesktopPlatform, DesktopLegacyBridge, DesktopInvokeChannel, Deskto
 // 所以没有该副作用）。locale/平台类型一律按既有深路径约定引入。
 import { DesktopPlatformError } from '../../../../packages/desktop-ui/src/platform/types'
 import { createVideoCachePlatform } from '../../../../packages/desktop-ui/src/utils/video-cache/fs-adapter'
-import { buildResourceHeaders } from '../../../../packages/desktop-ui/src/platform/host-policy.js'
+import { buildResourceHeaders, hostNeedsProxy } from '../../../../packages/desktop-ui/src/platform/host-policy.js'
 import { setEdgeTtsBridge } from '../../../../packages/shared/src/novel/tts/edge-transport'
 
 export function createTauriPlatform(): DesktopPlatform {
@@ -42,6 +42,16 @@ export function createTauriPlatform(): DesktopPlatform {
   }
 
   let probeCounter = 0
+
+  /** host-policy 判定该 URL 是否允许走本地代理；URL 解析失败按不代理处理（与 shouldUseIpc 同口径） */
+  function needsProxy(url: string): boolean {
+    try {
+      return hostNeedsProxy(new URL(url).hostname)
+    }
+    catch {
+      return false
+    }
+  }
 
   function unsupported(what: string): never {
     // 用户可见文案（toast/弹窗直出）：不用开发计划语言（审核 I-P1-8）
@@ -377,6 +387,9 @@ export function createTauriPlatform(): DesktopPlatform {
               userAgent: options.userAgent,
               // 响应体上限透传（P4 窄化契约）：EPG gz 64MiB opt-in 等；缺省 Rust 侧 8MiB
               maxBodyBytes: options.maxBodyBytes,
+              // 代理决策留在 host-policy（单一事实源）：TMDB / GitHub 这类被墙域名
+              // 由 Rust 探测本地代理端口后挂上；其余域名不带该字段，Rust 侧直连。
+              useProxy: needsProxy(options.url),
             },
           })
         }

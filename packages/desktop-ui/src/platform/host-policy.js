@@ -20,7 +20,8 @@
 // 注意：needsProxy 原实现用 /i（main.js PROXY_OPTIONAL_HOST_PATTERNS），needsIpc 原实现大小写
 // 敏感。hostname 一律来自 `new URL(url).hostname`，WHATWG URL 规范化为小写，/i 与否不可观测，
 // 统一按 IPC 原样（无 /i）保留，行为不变。
-// 迁移后新增行（均有意识变更并同步测试锁值）：2026-11-05 ip-api.com（P1 审核 R2，天气定位明文 HTTP）。
+// 迁移后新增行（均有意识变更并同步测试锁值）：2026-11-05 ip-api.com（P1 审核 R2，天气定位明文 HTTP）；
+// 2026-12-06 tmdb.org（TMDB 图床：海报/演员照直连被墙，原表只覆盖 API 域 themoviedb.org）。
 export const HOST_POLICY = [
   // ===== 渲染层 IPC 分流 + 主进程可选代理（原 http.ts IPC_HOST_PATTERNS 20 条 + main.js 2 条）=====
   {
@@ -132,6 +133,17 @@ export const HOST_POLICY = [
     ua: null,
     referer: null,
     reason: '国内直连被墙（连接超时），主进程 fetch 探测本地代理后走 ProxyAgent',
+  },
+  {
+    // TMDB 图床（海报 / 演员照）：域名是 image.tmdb.org，与 API 的 themoviedb.org 不是同一个
+    // 后缀，原表只覆盖 API → 海报直连被墙后静默降级（WebDAV 媒体墙退化成视频抽帧）。
+    // needsIpc 让渲染层走主进程代取（data URL），needsProxy 让主进程 fetch 挂上本地代理。
+    pattern: /(^|\.)tmdb\.org$/,
+    needsIpc: true,
+    needsProxy: true,
+    ua: null,
+    referer: null,
+    reason: 'TMDB 图床国内直连被墙（连接超时），主进程 fetch 探测本地代理后走 ProxyAgent',
   },
   {
     // 豆瓣移动端 API（m.douban.com rexxar）：渲染层 web fetch 不能设置 Referer（forbidden header），

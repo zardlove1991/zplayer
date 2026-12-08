@@ -263,19 +263,22 @@ function getTmdbProxyAgent(host, port) {
   return _tmdbProxyAgent.agent
 }
 
-/** 渲染层演员照片（<img>）走 Chromium，用 session PAC 仅对 themoviedb.org 走代理，其余保持直连。 */
+/**
+ * 渲染层 <img>（演员照片 / 海报）走 Chromium，用 session PAC 仅对 TMDB 两个域走代理，其余保持直连：
+ * api.themoviedb.org（API）+ image.tmdb.org（图床，tmdb.org 后缀，原正则漏掉 → 海报直连被墙）。
+ */
 export async function applyTmdbSessionProxy() {
   const proxy = await tmdbProxyProbe()
   if (!proxy)
     return
   const pac = `function FindProxyForURL(url, host) {
-  if (/\\.themoviedb\\.org$/.test(host)) return 'PROXY ${proxy.host}:${proxy.port}';
+  if (/(^|\\.)(themoviedb|tmdb)\\.org$/.test(host)) return 'PROXY ${proxy.host}:${proxy.port}';
   return 'DIRECT';
 }`
   try {
     const pacUrl = `data:application/x-ns-proxy-autoconfig;charset=utf-8,${encodeURIComponent(pac)}`
     await session.defaultSession.setProxy({ mode: 'pac_script', pacScript: pacUrl })
-    console.log(`[tmdb-proxy] session PAC -> PROXY ${proxy.host}:${proxy.port} (themoviedb.org only)`)
+    console.log(`[tmdb-proxy] session PAC -> PROXY ${proxy.host}:${proxy.port} (themoviedb.org + tmdb.org)`)
   }
   catch (e) {
     console.warn('[tmdb-proxy] setProxy failed:', e?.message || e)

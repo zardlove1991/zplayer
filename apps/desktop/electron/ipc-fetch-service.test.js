@@ -103,6 +103,7 @@ describe('hostNeedsIpc（原 http.ts IPC_HOST_PATTERNS 语义迁移）', () => {
     expect(hostNeedsIpc('mobilecdn.kugou.com')).toBe(true)
     expect(hostNeedsIpc('opencode.ai')).toBe(true)
     expect(hostNeedsIpc('api.themoviedb.org')).toBe(true)
+    expect(hostNeedsIpc('image.tmdb.org')).toBe(true) // TMDB 图床：海报/演员照走主进程代取
     expect(hostNeedsIpc('m.douban.com')).toBe(true)
     expect(hostNeedsIpc('music.163.com')).toBe(true)
     expect(hostNeedsIpc('api.github.com')).toBe(true)
@@ -116,8 +117,8 @@ describe('hostNeedsIpc（原 http.ts IPC_HOST_PATTERNS 语义迁移）', () => {
     expect(hostNeedsIpc('evil-quark.cn')).toBe(false)
   })
 
-  it('表内 needsIpc 行数 = 21（原 20 条 + P1 审核 R2 落实的 ip-api.com 天气定位行）', () => {
-    expect(HOST_POLICY.filter(r => r.needsIpc).length).toBe(21)
+  it('表内 needsIpc 行数 = 22（原 20 条 + ip-api.com 天气定位行 + tmdb.org 图床行）', () => {
+    expect(HOST_POLICY.filter(r => r.needsIpc).length).toBe(22)
   })
 })
 
@@ -125,7 +126,8 @@ describe('hostNeedsProxy（原 main.js PROXY_OPTIONAL_HOST_PATTERNS 语义迁移
   it('themoviedb.org / github.com 及其子域命中', () => {
     expect(hostNeedsProxy('themoviedb.org')).toBe(true)
     expect(hostNeedsProxy('api.themoviedb.org')).toBe(true)
-    expect(hostNeedsProxy('image.tmdb.org')).toBe(false) // 原实现同样不命中（仅 themoviedb.org 后缀）
+    expect(hostNeedsProxy('image.tmdb.org')).toBe(true) // 2026-12-06 起图床也走代理（海报直连被墙）
+    expect(hostNeedsProxy('tmdb.org')).toBe(true)
     expect(hostNeedsProxy('github.com')).toBe(true)
     expect(hostNeedsProxy('api.github.com')).toBe(true)
   })
@@ -135,8 +137,8 @@ describe('hostNeedsProxy（原 main.js PROXY_OPTIONAL_HOST_PATTERNS 语义迁移
     expect(hostNeedsProxy('github.example.com')).toBe(false)
   })
 
-  it('表内 needsProxy 行数 = 2（与原 PROXY_OPTIONAL_HOST_PATTERNS 逐条对应）', () => {
-    expect(HOST_POLICY.filter(r => r.needsProxy).length).toBe(2)
+  it('表内 needsProxy 行数 = 3（原 2 条 + tmdb.org 图床行）', () => {
+    expect(HOST_POLICY.filter(r => r.needsProxy).length).toBe(3)
   })
 })
 

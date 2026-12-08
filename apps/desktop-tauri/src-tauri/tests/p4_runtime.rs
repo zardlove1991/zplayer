@@ -129,6 +129,8 @@ fn fetch_input(url: String) -> HttpFetchInput {
         max_body_bytes: None,
         max_read_bytes: None,
         cancel_key: None,
+        // 集成测试走直连（不探测本地代理，避免 CI 环境白扫端口）
+        use_proxy: false,
     }
 }
 

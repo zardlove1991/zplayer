@@ -1,17 +1,34 @@
 // WebDAV 媒体墙的每卡取图状态机：目录内置封面 → 同级 sidecar → TMDB 海报 → 首帧 → 图标。
 // 所有异步结果都绑定一个 generation，reset（换目录/切 tab）后迟到结果直接丢弃。
 //
+// 降级可见性：TMDB 不可用（无 Key / 请求失败 / 海报图加载失败）时原本静默退化成抽帧，
+// 用户只看到「封面很糊」却不知道原因。这里把原因记进 degraded，由视图层出提示条。
+//
 // 缓存：跨目录 LRU（默认 300 条，会话内存）。
 //   串行队列下 26 个文件最坏要几分钟），且抽帧结果没有复用价值。
 //   现在 infos 只放「当前视图」，命中的历史结论走 cache（键 = 账号 id + 路径）。
 //   sidecar 这类「经代理 URL 取图」的条目额外记 sourceHref：代理地址里带会话 token，
 //   复用时按当前账号重新拼 URL，不能直接用旧地址。
-import { reactive } from 'vue'
+import { reactive, ref, type Ref } from 'vue'
 import { extractVideoFrame } from '@/utils/dav-frame'
 import { isThumbableVideo, parseMediaName, pickSidecarImage } from '@/utils/dav-media'
 import type { WebDAVDirEntry } from '@/utils/webdav'
 
 export type WallImageKind = 'sidecar' | 'poster' | 'frame'
+
+/**
+ * TMDB 链路降级原因（供视图层出提示）：
+ * - no-key        未配置 Key（或未注入 tmdb），压根没查
+ * - request-failed 查了但请求失败（被墙 / 代理不通 / 429）
+ * - poster-failed  查到海报地址但图取不到（<img> onerror 或代取失败）
+ */
+export type WallDegradeReason = 'no-key' | 'request-failed' | 'poster-failed'
+
+export interface WallDegraded {
+  reason: WallDegradeReason
+  /** 当前视图内已降级的卡片数（换目录清零） */
+  count: number
+}
 
 export interface WallMediaInfo {
   state: 'pending' | 'ready' | 'icon'
@@ -27,6 +44,12 @@ export interface MediaWallDeps {
   proxyUrl: (fullPath: string) => string
   getApiKey: () => string
   tmdb?: (key: string, title: string, year?: string) => Promise<{ posterUrl?: string; year?: string; voteAverage?: number } | null>
+  /**
+   * 海报地址 → 可直接给 <img> 的地址。桌面壳注入「主进程代取 → data URL」：
+   * image.tmdb.org 国内直连被墙，Chromium <img> 拉不到（Tauri 壳没有 session PAC 可用）。
+   * 缺省原样返回（测试与无代理环境保持旧行为）。
+   */
+  resolvePoster?: (url: string) => Promise<string>
   extractFrame?: (src: string) => Promise<string | null>
   /** 缓存键（默认用 href）。账号相关时要带账号 id，避免不同账号串图。 */
   cacheKeyOf?: (href: string) => string
@@ -60,6 +83,8 @@ export function useDavMediaWall(deps: MediaWallDeps): {
   markImageFailed: (href: string) => void
   reset: () => void
   clearCache: () => void
+  /** TMDB 链路降级状态（null = 当前视图没有降级） */
+  degraded: Ref<WallDegraded | null>
 } {
   const infos = reactive(new Map<string, WallMediaInfo>())
   const meta = new Map<string, MediaMeta>()
@@ -72,6 +97,12 @@ export function useDavMediaWall(deps: MediaWallDeps): {
   let tmdbActive = 0
   let frameActive = 0
   let generation = 0
+  const degraded = ref<WallDegraded | null>(null)
+
+  /** 记一次降级：原因以最近一次为准（用户最关心「现在为什么没海报」），计数累加 */
+  const noteDegraded = (reason: WallDegradeReason) => {
+    degraded.value = { reason, count: (degraded.value?.count ?? 0) + 1 }
+  }
 
   const cacheKey = (href: string) => (deps.cacheKeyOf ? deps.cacheKeyOf(href) : href)
 
@@ -134,21 +165,53 @@ export function useDavMediaWall(deps: MediaWallDeps): {
     icon(href)
   }
 
-  const applyTmdb = (href: string, result: { posterUrl?: string; year?: string; voteAverage?: number } | null) => {
+  const applyTmdb = (
+    href: string,
+    result: { posterUrl?: string; year?: string; voteAverage?: number } | null,
+    jobGeneration: number,
+  ) => {
     if (!infos.has(href)) return
-    if (result?.posterUrl) {
-      const imageUrl = result.posterUrl.replace('/w185', '/w342')
+    // 查得到条目但没有海报（TMDB 侧缺图）不算降级：那是内容本身没有，不该弹提示
+    if (!result?.posterUrl) {
+      enqueueFrameOrIcon(href)
+      return
+    }
+    // 先落到 const：闭包里 TS 不保留参数上的属性窄化
+    const posterUrl = result.posterUrl.replace('/w185', '/w342')
+    const year = result.year
+    const vote = result.voteAverage
+    const apply = (imageUrl: string) => {
+      if (jobGeneration !== generation) return
       patch(href, {
         state: 'ready',
         imageUrl,
         imageKind: 'poster',
         sourceHref: undefined,
-        year: result.year ?? infos.get(href)?.year,
-        vote: result.voteAverage,
+        year: year ?? infos.get(href)?.year,
+        vote,
       })
+    }
+    if (!deps.resolvePoster) {
+      apply(posterUrl)
       return
     }
-    enqueueFrameOrIcon(href)
+    // 图床直连被墙：交主进程代取成 data URL。取不到按「海报取不到」降级并提示，
+    // 而不是让 <img> 静默 onerror 后悄悄换成抽帧。
+    Promise.resolve(deps.resolvePoster(posterUrl))
+      .then((resolved) => {
+        if (jobGeneration !== generation) return
+        if (!resolved) {
+          noteDegraded('poster-failed')
+          enqueueFrameOrIcon(href)
+          return
+        }
+        apply(resolved)
+      })
+      .catch(() => {
+        if (jobGeneration !== generation) return
+        noteDegraded('poster-failed')
+        enqueueFrameOrIcon(href)
+      })
   }
 
   const pumpTmdb = () => {
@@ -158,6 +221,7 @@ export function useDavMediaWall(deps: MediaWallDeps): {
       if (!item || !infos.has(href)) continue
       const key = deps.getApiKey()
       if (!key || !deps.tmdb) {
+        noteDegraded('no-key')
         enqueueFrameOrIcon(href)
         continue
       }
@@ -169,16 +233,18 @@ export function useDavMediaWall(deps: MediaWallDeps): {
       }
       catch {
         tmdbActive--
+        noteDegraded('request-failed')
         enqueueFrameOrIcon(href)
         continue
       }
       pending
         .then((result) => {
           if (jobGeneration !== generation) return
-          applyTmdb(href, result)
+          applyTmdb(href, result, jobGeneration)
         })
         .catch(() => {
           if (jobGeneration !== generation) return
+          noteDegraded('request-failed')
           enqueueFrameOrIcon(href)
         })
         .finally(() => {
@@ -283,6 +349,7 @@ export function useDavMediaWall(deps: MediaWallDeps): {
       pumpTmdb()
     }
     else {
+      noteDegraded('no-key')
       enqueueFrameOrIcon(href)
     }
   }
@@ -293,6 +360,7 @@ export function useDavMediaWall(deps: MediaWallDeps): {
     // 内置封面本身坏图：解锁，让降级链（TMDB → 抽帧）重新接管
     insidePinned.delete(href)
     if (info.imageKind === 'poster') {
+      noteDegraded('poster-failed')
       enqueueFrameOrIcon(href)
       return
     }
@@ -313,6 +381,8 @@ export function useDavMediaWall(deps: MediaWallDeps): {
     insidePinned.clear()
     tmdbQueue.length = 0
     frameQueue.length = 0
+    // 降级提示按视图计：换目录重新统计，不把上一个目录的失败带过来
+    degraded.value = null
     // 跨目录缓存保留：切目录再回来直接命中，不用重抽帧
   }
 
@@ -330,5 +400,5 @@ export function useDavMediaWall(deps: MediaWallDeps): {
     for (const entry of entries) requestFolder(entry, siblings, insideCoverOf?.(entry))
   }
 
-  return { infos, request, requestFolder, requestFolders, markImageFailed, reset, clearCache }
+  return { infos, request, requestFolder, requestFolders, markImageFailed, reset, clearCache, degraded }
 }
