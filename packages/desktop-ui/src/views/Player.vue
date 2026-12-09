@@ -3,7 +3,22 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { DPlayerOptions } from 'dplayer'
 import md5 from 'md5'
-import { NBreadcrumb, NBreadcrumbItem, NIcon, useMessage } from 'naive-ui'
+import {
+  NBreadcrumb,
+  NBreadcrumbItem,
+  NButton,
+  NCollapse,
+  NCollapseItem,
+  NDescriptions,
+  NDescriptionsItem,
+  NIcon,
+  NRadioButton,
+  NRadioGroup,
+  NScrollbar,
+  NSwitch,
+  NTag,
+  useMessage,
+} from 'naive-ui'
 import {
   Home,
   Videocam,
@@ -16,6 +31,8 @@ import {
   SwapVerticalOutline,
   PlayOutline,
   InformationCircleOutline,
+  ChevronBack,
+  ChevronForward,
 } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
@@ -832,9 +849,11 @@ function setRangeFor(index: number) {
 function resetEpisodePanelScroll() {
   nextTick(() => epListRef.value?.scrollTo({ top: 0 }))
 }
-function setEpisodeFilter(key: EpisodeFilter) {
-  if (episodeFilter.value === key) return
-  episodeFilter.value = key
+/** 分段筛选（n-radio-group 受控）：只认白名单里的三个值，避免组件回传 string 污染窄类型 */
+function onEpisodeFilterUpdate(value: unknown) {
+  if (value !== 'all' && value !== 'watched' && value !== 'unwatched') return
+  if (episodeFilter.value === value) return
+  episodeFilter.value = value
   resetEpisodePanelScroll()
 }
 function selectRange(index: number) {
@@ -1675,9 +1694,18 @@ watch(isWideLayout, (wide) => {
 onMounted(() => {
   document.addEventListener('fullscreenchange', onDocFullscreenChange)
   layoutResizeObserver = new ResizeObserver((entries) => {
-    isWideLayout.value = entries[0].contentRect.width >= WIDE_LAYOUT_MIN_WIDTH
+    const wide = entries[0].contentRect.width >= WIDE_LAYOUT_MIN_WIDTH
+    if (wide === isWideLayout.value) return
+    isWideLayout.value = wide
+    // 窄↔宽切换会改变横条轨道宽度，当前集要按新宽度重新居中
+    nextTick(() => scrollStripToEpisode(currentIndex.value))
   })
   if (pageRef.value) layoutResizeObserver.observe(pageRef.value)
+  // 横条首帧布局完成后把当前集滚到中间
+  nextTick(() => {
+    syncStripScrollState()
+    scrollStripToEpisode(currentIndex.value)
+  })
 })
 onUnmounted(() => {
   document.removeEventListener('fullscreenchange', onDocFullscreenChange)
@@ -1788,13 +1816,82 @@ function episodeStatusLabel(index: number): string {
   return watchedEpIndexes.value.has(index) ? '已看完' : '未观看'
 }
 
-// 剧集横条（设计稿 Chapters Section）：当前集前 1 集 + 后续，共 4 张；首尾自动夹取
-const STRIP_EPISODE_COUNT = 4
-const stripEpisodes = computed(() => {
-  const all = episodes.value
-  if (!all.length) return []
-  const start = Math.max(0, Math.min(currentIndex.value - 1, all.length - STRIP_EPISODE_COUNT))
-  return all.slice(start, start + STRIP_EPISODE_COUNT)
+// 剧集横条（Chapters Section）：全量剧集的横向轮播轨道（n-scrollbar + 左右箭头 + 当前集自动居中）
+// 千集长剧一次渲染上千张卡，靠两件事兜住性能：
+//   1) v-memo：播放进度每 5 秒写一次历史，没有 memo 的话整条横条跟着重画
+//   2) content-visibility: auto：离屏卡片跳过绘制（CSS 层，见 .strip-card）
+const stripScrollRef = ref<InstanceType<typeof NScrollbar> | null>(null)
+const stripWrapRef = ref<HTMLElement | null>(null)
+const stripScrollLeft = ref(0)
+const stripScrollMax = ref(0)
+
+/**
+ * n-scrollbar 真正的滚动容器：scrollLeft / scrollWidth 只能从它身上取。
+ * 注意别用组件实例的 $el——naive-ui public Scrollbar 的根是 fragment，$el 拿到的是
+ * 锚点节点（没有 querySelector），这里统一从外层 wrapper 里定位容器。
+ */
+function stripContainer(): HTMLElement | null {
+  const wrap = stripWrapRef.value
+  if (!wrap) return null
+  const direct = wrap.querySelector<HTMLElement>('.n-scrollbar-container')
+  if (direct) return direct
+  // 兜底：wrapper 内唯一横向可滚动的元素
+  return Array.from(wrap.querySelectorAll<HTMLElement>('*'))
+    .find(el => {
+      const overflowX = getComputedStyle(el).overflowX
+      return overflowX === 'scroll' || overflowX === 'auto'
+    }) ?? null
+}
+
+/** 统一的横向滚动出口：优先走组件暴露的 scrollTo（导轨同步由组件负责） */
+function scrollStripTo(left: number, behavior: ScrollBehavior = 'smooth') {
+  const box = stripContainer()
+  if (!box) return
+  const max = Math.max(0, box.scrollWidth - box.clientWidth)
+  const target = Math.min(Math.max(0, left), max)
+  const inst = stripScrollRef.value
+  if (inst && typeof inst.scrollTo === 'function') inst.scrollTo({ left: target, behavior })
+  else box.scrollTo({ left: target, behavior })
+}
+
+function syncStripScrollState(el?: HTMLElement | null) {
+  const box = el ?? stripContainer()
+  if (!box) return
+  stripScrollLeft.value = box.scrollLeft
+  stripScrollMax.value = Math.max(0, box.scrollWidth - box.clientWidth)
+}
+
+function onStripScroll(e: Event) {
+  syncStripScrollState(e.target as HTMLElement)
+}
+
+/** 左右箭头：按一屏翻页（留 48px 重叠，能看出是连续内容） */
+function scrollStrip(dir: 1 | -1) {
+  const box = stripContainer()
+  if (!box) return
+  const step = Math.max(240, box.clientWidth - 48)
+  scrollStripTo(box.scrollLeft + dir * step)
+}
+
+/** 当前集自动居中（切集 / 连播 / 剧集列表到达后各调一次） */
+function scrollStripToEpisode(index: number) {
+  const box = stripContainer()
+  if (!box || box.clientWidth === 0) return
+  const card = box.querySelector<HTMLElement>(`[data-strip-index="${index}"]`)
+  if (!card) return
+  // 用 offsetLeft（内容坐标）而不是 getBoundingClientRect（视口坐标）：
+  // 平滑滚动进行中视口坐标一直在动，两次读数不同会把目标算偏几千像素
+  // （实测一次就偏了 30 多集）。
+  const target = card.offsetLeft - (box.clientWidth - card.offsetWidth) / 2
+  scrollStripTo(target)
+}
+
+// 横条跟随当前集：切集 / 连播 / 剧集列表到达后重算位置
+watch([currentIndex, () => episodes.value.length], () => {
+  nextTick(() => {
+    syncStripScrollState()
+    scrollStripToEpisode(currentIndex.value)
+  })
 })
 
 const panelNote = computed(() => {
@@ -1818,8 +1915,8 @@ const videoInfoRows = computed(() => [
 
 const posterStyle = computed(() => (filmPic.value ? { backgroundImage: `url(${proxyResourceUrl(filmPic.value)})` } : {}))
 
-function toggleAutoPlayNext() {
-  playerStore.autoPlayNext = !playerStore.autoPlayNext
+function setAutoPlayNext(value: boolean) {
+  playerStore.autoPlayNext = value
 }
 
 // 舞台返回：有站内来路就回上一页，深链进入则退回详情（没有详情退首页）
@@ -2180,35 +2277,74 @@ function focusEpisodePanel() {
         </div>
       </div>
 
-      <!-- 剧集横条（设计稿 Chapters Section）：当前集前后一屏，点卡片直接切集 -->
-      <section v-if="!isTorrent && stripEpisodes.length" class="ep-strip">
+      <!-- 剧集横条（Chapters Section）：全量剧集的横向轮播，左右箭头翻页、当前集自动居中 -->
+      <section v-if="!isTorrent && episodes.length" class="ep-strip">
         <div class="strip-head">
           <div class="strip-head-left">
             <span class="strip-title">剧集</span>
-            <span class="strip-count">共 {{ playUrls.length }} 集</span>
+            <n-tag size="small" round :bordered="false" class="strip-count">{{ playUrls.length }} 集</n-tag>
+            <span class="strip-hint">左右滚动浏览全部剧集</span>
           </div>
-          <button v-if="!isWideLayout" class="strip-all" @click="focusEpisodePanel">全部</button>
+          <div class="strip-head-right">
+            <n-button v-if="!isWideLayout" size="tiny" quaternary @click="focusEpisodePanel">全部</n-button>
+            <n-button
+              size="tiny"
+              circle
+              quaternary
+              :disabled="stripScrollLeft <= 1"
+              aria-label="向前滚动剧集"
+              @click="scrollStrip(-1)"
+            >
+              <template #icon>
+                <n-icon :component="ChevronBack" />
+              </template>
+            </n-button>
+            <n-button
+              size="tiny"
+              circle
+              quaternary
+              :disabled="stripScrollLeft >= stripScrollMax - 1"
+              aria-label="向后滚动剧集"
+              @click="scrollStrip(1)"
+            >
+              <template #icon>
+                <n-icon :component="ChevronForward" />
+              </template>
+            </n-button>
+          </div>
         </div>
-        <div class="strip-cards">
-          <button
-            v-for="ep in stripEpisodes"
-            :key="ep.index"
-            class="strip-card"
-            :class="{ active: ep.index === currentIndex }"
-            :title="getEpisodeName(ep.index)"
-            @click="switchEpisode(ep.index)"
+        <div ref="stripWrapRef" class="strip-scroll-wrap">
+          <n-scrollbar
+            ref="stripScrollRef"
+            x-scrollable
+            class="strip-scroll"
+            :content-style="{ width: 'max-content' }"
+            @scroll="onStripScroll"
           >
-            <span class="strip-thumb" :style="posterStyle">
-              <n-icon v-if="!filmPic" :component="FilmOutline" />
-            </span>
-            <span class="strip-scrim"></span>
-            <span v-if="ep.index === currentIndex" class="strip-now">
-              <svg width="9" height="9" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5l7 4.5-7 4.5V1.5z" fill="currentColor"/></svg>
-              正在播放
-            </span>
-            <span class="strip-name">{{ getEpisodeName(ep.index) }}</span>
-            <span class="strip-sub">{{ episodeStatusLabel(ep.index) }}</span>
-          </button>
+              <div class="strip-track">
+                <button
+                  v-for="ep in episodes"
+                  :key="ep.index"
+                  v-memo="[ep.index === currentIndex, episodeProgressMap.get(ep.index) ?? -1, episodeWatched(ep.index), filmPic, playUrlNames]"
+                  class="strip-card"
+                  :class="{ active: ep.index === currentIndex }"
+                  :data-strip-index="ep.index"
+                  :title="getEpisodeName(ep.index)"
+                  @click="switchEpisode(ep.index)"
+                >
+                  <span class="strip-thumb" :style="posterStyle">
+                    <n-icon v-if="!filmPic" :component="FilmOutline" />
+                  </span>
+                  <span class="strip-scrim"></span>
+                  <span v-if="ep.index === currentIndex" class="strip-now">
+                    <svg width="9" height="9" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5l7 4.5-7 4.5V1.5z" fill="currentColor"/></svg>
+                    正在播放
+                  </span>
+                  <span class="strip-name">{{ getEpisodeName(ep.index) }}</span>
+                  <span class="strip-sub">{{ episodeStatusLabel(ep.index) }}</span>
+                </button>
+              </div>
+          </n-scrollbar>
         </div>
       </section>
       </div>
@@ -2218,47 +2354,60 @@ function focusEpisodePanel() {
         <div class="sp-head">
           <div class="sp-head-left">
             <span class="sp-title">播放列表</span>
-            <span class="sp-count">{{ filteredEpisodes.length }} 集</span>
+            <n-tag size="small" round :bordered="false" class="sp-count">{{ filteredEpisodes.length }} 集</n-tag>
           </div>
-          <button
+          <n-button
             class="sp-sort"
+            size="tiny"
+            circle
+            quaternary
             :class="{ desc: episodeSortDesc }"
             :title="episodeSortDesc ? '当前倒序，点击切正序' : '当前正序，点击切倒序'"
             @click="toggleEpisodeSort"
           >
-            <n-icon :component="SwapVerticalOutline" />
-          </button>
+            <template #icon>
+              <n-icon :component="SwapVerticalOutline" />
+            </template>
+          </n-button>
         </div>
 
-        <div class="sp-tabs">
-          <button
-            v-for="t in episodeTabs"
-            :key="t.key"
-            class="sp-tab"
-            :class="{ active: episodeFilter === t.key }"
-            @click="setEpisodeFilter(t.key)"
-          >{{ t.label }}</button>
-        </div>
+        <!-- 选集 / 已看 / 未看：naive-ui 分段控件，三档等分铺满一行 -->
+        <n-radio-group
+          class="sp-filter"
+          size="small"
+          :value="episodeFilter"
+          @update:value="onEpisodeFilterUpdate"
+        >
+          <n-radio-button v-for="t in episodeTabs" :key="t.key" :value="t.key">
+            {{ t.label }}
+          </n-radio-button>
+        </n-radio-group>
 
         <!-- 区间分段（>50 集；筛选/排序时不显示，避免下标错位） -->
         <div v-if="episodeRanges.length && episodeFilter === 'all'" class="sp-ranges">
           <template v-if="!useRangeStepper">
-            <button
+            <n-button
               v-for="(r, i) in episodeRanges"
               :key="i"
+              size="tiny"
+              quaternary
               class="ep-range"
-              :class="{ active: i === activeRangeIndex }"
+              :type="i === activeRangeIndex ? 'primary' : 'default'"
               @click="selectRange(i)"
-            >{{ r.start + 1 }}–{{ r.end + 1 }}</button>
+            >{{ r.start + 1 }}–{{ r.end + 1 }}</n-button>
           </template>
           <template v-else>
-            <button class="stepper-btn" :disabled="activeRangeIndex === 0" aria-label="上一段" @click="selectRange(activeRangeIndex - 1)">
-              <svg width="11" height="11" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
-            </button>
+            <n-button size="tiny" circle quaternary :disabled="activeRangeIndex === 0" aria-label="上一段" @click="selectRange(activeRangeIndex - 1)">
+              <template #icon>
+                <n-icon :component="ChevronBack" />
+              </template>
+            </n-button>
             <span class="stepper-label">{{ currentRangeLabel }}</span>
-            <button class="stepper-btn" :disabled="activeRangeIndex === episodeRanges.length - 1" aria-label="下一段" @click="selectRange(activeRangeIndex + 1)">
-              <svg width="11" height="11" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
-            </button>
+            <n-button size="tiny" circle quaternary :disabled="activeRangeIndex === episodeRanges.length - 1" aria-label="下一段" @click="selectRange(activeRangeIndex + 1)">
+              <template #icon>
+                <n-icon :component="ChevronForward" />
+              </template>
+            </n-button>
           </template>
         </div>
 
@@ -2285,27 +2434,31 @@ function focusEpisodePanel() {
           <div v-if="!displayedEpisodes.length" class="sp-empty">没有符合条件的剧集</div>
         </div>
 
-        <div class="sp-note">
-          <n-icon :component="InformationCircleOutline" />
-          <span>{{ panelNote }}</span>
-        </div>
-
-        <div class="sp-info">
-          <div class="sp-info-title">视频信息</div>
-          <div v-for="row in videoInfoRows" :key="row.key" class="sp-info-row">
-            <span class="sp-info-key">{{ row.key }}</span>
-            <span class="sp-info-value">{{ row.value }}</span>
-          </div>
-        </div>
-
         <div class="sp-spacer"></div>
+
+        <!-- 次要信息收进折叠区：默认收起，竖向空间让给选集列表 -->
+        <n-collapse class="sp-collapse" arrow-placement="right">
+          <n-collapse-item name="info" title="视频信息">
+            <n-descriptions :column="1" label-placement="left" size="small" class="sp-info">
+              <n-descriptions-item v-for="row in videoInfoRows" :key="row.key" :label="row.key">
+                {{ row.value }}
+              </n-descriptions-item>
+            </n-descriptions>
+          </n-collapse-item>
+          <n-collapse-item name="tip" title="播放提示">
+            <div class="sp-note">
+              <n-icon :component="InformationCircleOutline" />
+              <span>{{ panelNote }}</span>
+            </div>
+          </n-collapse-item>
+        </n-collapse>
 
         <div class="sp-footer">
           <div class="sp-divider"></div>
-          <button class="sp-footer-row" role="switch" :aria-checked="playerStore.autoPlayNext" @click="toggleAutoPlayNext">
+          <div class="sp-footer-row">
             <span>自动播放下一集</span>
-            <span class="sp-toggle" :class="{ on: playerStore.autoPlayNext }"><i></i></span>
-          </button>
+            <n-switch :value="playerStore.autoPlayNext" size="small" @update:value="setAutoPlayNext" />
+          </div>
           <button class="sp-footer-row" title="搜索/加载外挂字幕" @click="showSubtitleSearch = true">
             <span>字幕</span>
             <span class="sp-footer-value">{{ subtitle.loadedName.value || '未加载' }}</span>
@@ -2333,8 +2486,10 @@ function focusEpisodePanel() {
   align-items: start;
 }
 .player-layout.is-wide {
-  max-width: 1520px;
-  grid-template-columns: minmax(0, 1fr) 320px;
+  max-width: 1600px;
+  /* 右栏 320px → 380px：320px 里同时塞头部/筛选/区间/行列表/视频信息/开关，
+     字号只能压到 10px 才不换行，行列表的正文区也只剩 50px——"挤"的根因在这里 */
+  grid-template-columns: minmax(0, 1fr) 380px;
 }
 .stage-col {
   min-width: 0;
@@ -2909,50 +3064,51 @@ function focusEpisodePanel() {
 .now-icon-btn.is-on { color: var(--success); }
 
 /* 剧集横条（设计稿 Chapters Section）：16:9 缩略卡 + 底部渐变 + 正在播放徽标 */
-.ep-strip { display: flex; flex-direction: column; gap: 8px; }
+.ep-strip { display: flex; flex-direction: column; gap: 10px; }
 .strip-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
-.strip-head-left { display: flex; align-items: center; gap: 8px; }
-.strip-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
-.strip-count { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.strip-all {
-  border: 0;
-  background: none;
-  padding: 2px 0;
-  color: var(--text-muted);
-  font-size: 11px;
-  cursor: pointer;
-  transition: color var(--duration-fast) var(--ease-out);
-}
-.strip-all:hover { color: var(--accent-text); }
-.strip-cards {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.strip-head-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.strip-head-right { display: flex; align-items: center; gap: 4px; flex: none; }
+.strip-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.strip-count { font-variant-numeric: tabular-nums; }
+.strip-hint { font-size: 11.5px; color: var(--text-muted); }
+/* n-scrollbar 自身是 height:100%，轨道高度必须显式给（卡片 168x94.5 + 上下留白 + 悬停导轨） */
+.strip-scroll-wrap { display: block; }
+.strip-scroll { height: 112px; }
+.strip-track {
+  display: flex;
   gap: 12px;
-}
-@media (max-width: 900px) {
-  .strip-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  width: max-content;
+  padding: 4px 2px 10px;
 }
 .strip-card {
   position: relative;
   display: block;
+  flex: none;
+  width: 168px;
   padding: 0;
   aspect-ratio: 16 / 9;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg-surface);
   color: #eef1f7;
   text-align: left;
   cursor: pointer;
+  /* 离屏卡片跳过绘制：上千张卡同时挂载时，只有 content-visibility 能把合成层压住 */
+  content-visibility: auto;
+  contain-intrinsic-size: 168px 95px;
   transition: border-color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
 }
 .strip-card:hover { border-color: var(--border-hover); transform: translateY(-1px); }
-.strip-card.active { border-color: var(--accent); }
+.strip-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), var(--shadow-glow);
+}
 .strip-thumb {
   position: absolute;
   inset: 0;
@@ -2995,7 +3151,7 @@ function focusEpisodePanel() {
   left: 9px;
   right: 9px;
   bottom: 20px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   color: #f2f4f8;
   white-space: nowrap;
@@ -3006,7 +3162,7 @@ function focusEpisodePanel() {
   position: absolute;
   left: 9px;
   bottom: 7px;
-  font-size: 10px;
+  font-size: 10.5px;
   color: #c3c9d6;
   font-variant-numeric: tabular-nums;
 }
@@ -3015,10 +3171,10 @@ function focusEpisodePanel() {
 .side-panel {
   display: flex;
   flex-direction: column;
-  /* 设计稿 Panel 垂直间距 12 */
-  gap: 12px;
+  /* 设计稿 Panel 垂直间距 10 */
+  gap: 10px;
   min-height: 0;
-  padding: 14px;
+  padding: 16px;
   overflow: hidden;
   /* 窄屏「全部」滚动定位时让开全局顶栏（48px + 页面留白 32） */
   scroll-margin-top: 80px;
@@ -3031,59 +3187,18 @@ function focusEpisodePanel() {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 24px;
+  min-height: 26px;
 }
-.sp-head-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.sp-title { font-size: 13.5px; font-weight: 600; color: var(--text-primary); }
-.sp-count {
-  height: 18px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-  font-size: 10px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.sp-sort {
-  width: 22px;
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 5px;
-  background: none;
-  color: var(--text-muted);
-  font-size: 14px;
-  cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
-}
-.sp-sort:hover { background: var(--bg-hover); color: var(--text-primary); }
+.sp-head-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sp-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.sp-count { font-variant-numeric: tabular-nums; }
+.sp-sort { color: var(--text-muted); }
+.sp-sort:hover { color: var(--text-primary); background: var(--bg-hover); }
 .sp-sort.desc { color: var(--accent-text); }
-.sp-tabs {
-  display: flex;
-  gap: 2px;
-  height: 28px;
-  padding: 2px;
-  border-radius: 7px;
-  background: var(--bg-elevated);
-}
-.sp-tab {
-  flex: 1;
-  height: 24px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 11px;
-  cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
-}
-.sp-tab:hover { color: var(--text-secondary); }
-.sp-tab.active { background: var(--bg-active); color: var(--text-primary); font-weight: 600; }
+/* 选集 / 已看 / 未看：naive-ui 分段控件，三档等分铺满一行 */
+.sp-filter { display: flex; width: 100%; }
+.sp-filter :deep(.n-radio-button) { flex: 1; text-align: center; }
+.sp-filter :deep(.n-radio-button__label) { font-size: 12.5px; padding-left: 8px; padding-right: 8px; }
 .sp-ranges {
   display: flex;
   align-items: center;
@@ -3092,21 +3207,10 @@ function focusEpisodePanel() {
   overflow-x: auto;
 }
 .ep-range {
-  height: 22px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 10.5px;
+  flex: none;
   font-variant-numeric: tabular-nums;
-  cursor: pointer;
   white-space: nowrap;
-  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
-.ep-range:hover { color: var(--text-primary); }
-.ep-range.active { background: var(--bg-active); color: var(--text-primary); font-weight: 600; }
 .stepper-btn {
   width: 24px;
   height: 22px;
@@ -3123,9 +3227,9 @@ function focusEpisodePanel() {
 .stepper-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
 .stepper-btn:disabled { opacity: 0.35; cursor: default; }
 .stepper-label {
-  min-width: 52px;
+  min-width: 56px;
   text-align: center;
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
@@ -3137,11 +3241,9 @@ function focusEpisodePanel() {
    .sp-ranges 被压到 3.3px，区间步进器整行不可见，长剧就再也翻不出当前段。
    除行区外一律 flex:none，只让行区吸收负空间。 */
 .sp-head,
-.sp-tabs,
+.sp-filter,
 .sp-ranges,
-.sp-note,
-.sp-info,
-.sp-spacer,
+.sp-collapse,
 .sp-footer { flex: 0 0 auto; }
 .sp-rows {
   position: relative;
@@ -3157,8 +3259,8 @@ function focusEpisodePanel() {
 .sp-row {
   display: flex;
   align-items: center;
-  gap: 9px;
-  height: 54px;
+  gap: 10px;
+  height: 60px;
   padding: 0 8px;
   border: 0;
   border-radius: 8px;
@@ -3172,8 +3274,8 @@ function focusEpisodePanel() {
 .sp-row.active { background: color-mix(in oklab, var(--accent) 14%, transparent); }
 .sp-row.disabled { opacity: 0.4; pointer-events: none; }
 .sp-thumb {
-  width: 52px;
-  height: 32px;
+  width: 84px;
+  height: 47px;
   flex: none;
   display: flex;
   align-items: center;
@@ -3194,7 +3296,7 @@ function focusEpisodePanel() {
   gap: 2px;
 }
 .sp-row-name {
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-secondary);
   white-space: nowrap;
@@ -3202,87 +3304,57 @@ function focusEpisodePanel() {
   text-overflow: ellipsis;
 }
 .sp-row.active .sp-row-name { color: var(--text-primary); }
-.sp-row-sub { font-size: 10px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.sp-row-sub { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .sp-row-sub.watched { color: color-mix(in oklab, var(--success) 70%, var(--text-muted)); }
 .sp-row-playing { flex: none; font-size: 14px; color: var(--accent-text); }
-.sp-empty { padding: 18px 8px; text-align: center; font-size: 11.5px; color: var(--text-muted); }
+.sp-empty { padding: 18px 8px; text-align: center; font-size: 12.5px; color: var(--text-muted); }
+/* 播放提示 / 视频信息：默认收进折叠区，把竖向空间让给选集列表 */
 .sp-note {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
-  padding: 0 8px;
-  border-radius: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
   background: var(--bg-elevated);
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 11.5px;
+  line-height: 1.5;
 }
-.sp-note .n-icon { flex: none; font-size: 11px; }
+.sp-note .n-icon { flex: none; font-size: 12px; }
 .sp-note span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sp-info { display: flex; flex-direction: column; gap: 6px; }
-.sp-info-title { font-size: 11.5px; font-weight: 600; color: var(--text-muted); }
-.sp-info-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 10.5px;
-}
-.sp-info-key { color: var(--text-muted); }
-.sp-info-value {
-  max-width: 62%;
-  color: var(--text-secondary);
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.sp-collapse { border: none; }
+.sp-collapse :deep(.n-collapse-item) { border: none; }
+.sp-collapse :deep(.n-collapse-item__header) { padding: 4px 0; }
+.sp-collapse :deep(.n-collapse-item__header-main) { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); }
+.sp-collapse :deep(.n-collapse-item__content-inner) { padding: 4px 0 8px; }
+.sp-info { font-size: 12px; }
+.sp-info :deep(.n-descriptions-table-header) { color: var(--text-muted); font-weight: 500; }
+.sp-info :deep(.n-descriptions-table-content) { color: var(--text-secondary); font-weight: 600; }
 .sp-spacer { flex: 1 1 auto; min-height: 4px; }
-.sp-footer { display: flex; flex-direction: column; gap: 8px; }
+.sp-footer { display: flex; flex-direction: column; gap: 10px; }
 .sp-divider { height: 1px; background: var(--border); }
 .sp-footer-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  height: 26px;
+  min-height: 26px;
   padding: 0;
   border: 0;
   background: none;
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 12.5px;
   cursor: pointer;
 }
 .sp-footer-row:hover { color: var(--text-primary); }
 .sp-footer-value {
   max-width: 60%;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sp-toggle {
-  position: relative;
-  width: 32px;
-  height: 18px;
-  flex: none;
-  border-radius: 999px;
-  background: var(--bg-active);
-  transition: background var(--duration-fast) var(--ease-out);
-}
-.sp-toggle i {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #fff;
-  transition: left var(--duration-fast) var(--ease-out);
-}
-.sp-toggle.on { background: var(--accent); }
-.sp-toggle.on i { left: 16px; }
 
 .cast-menu { min-width: 260px; max-height: 320px; overflow-y: auto; }
 .cast-error { color: var(--danger); cursor: default; }
