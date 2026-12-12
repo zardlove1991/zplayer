@@ -1,14 +1,7 @@
 import type { IMusicAdapter, MusicPlatform, ArtistSongPage, SearchResult, MusicSong } from './types'
-import { BUILTIN_MUSIC_SOURCES } from './types'
-import { BilibiliAdapter } from './bilibili'
-import { KugouAdapter } from './kugou'
-import { KuwoAdapter } from './kuwo'
-import { MiguAdapter } from './migu'
-import { NeteaseAdapter } from './netease'
-import { QianqianAdapter } from './qianqian'
-import { QqAdapter } from './qq'
 import { useMusicPluginStore } from '../pluginEngine/pluginStore'
 import { syncBuiltinAdapters as syncBuiltinAdaptersShared } from '../../core/adapter-registry'
+import { createMusicAdapterByKey, runMusicSearch } from './cli-adapters'
 
 const adapters: Map<string, IMusicAdapter> = new Map()
 let initialized = false
@@ -21,20 +14,7 @@ function register(adapter: IMusicAdapter) {
 
 /** 按 key 创建内置适配器实例（PlatformHttp 未注入等异常时返回 null，下次访问重试）。 */
 function createBuiltinAdapter(key: string): IMusicAdapter | null {
-  try {
-    switch (key) {
-      case 'netease': return new NeteaseAdapter()
-      case 'kuwo': return new KuwoAdapter()
-      case 'kugou': return new KugouAdapter()
-      case 'qq': return new QqAdapter()
-      case 'migu': return new MiguAdapter()
-      case 'bilibili': return new BilibiliAdapter()
-      case 'qianqian': return new QianqianAdapter()
-      default: return null
-    }
-  } catch {
-    return null
-  }
+  return createMusicAdapterByKey(key)
 }
 
 /**
@@ -240,41 +220,5 @@ export async function getArtistSongs(id: string, source = 'netease', name?: stri
  */
 export async function crossSourceSearchPage(keyword: string, page: number): Promise<SearchResult> {
   ensureSources()
-  const platforms = Array.from(adapters.values())
-  if (!page || page < 1) page = 1
-
-  const results = await Promise.allSettled(
-    platforms.map(async (ad) => {
-      if (ad.searchPage) {
-        try { return await ad.searchPage(keyword, page) }
-        catch { return { songs: [], isEnd: true } as SearchResult }
-      }
-      // 不支持分页的源：仅第一页用 search() 兜底，后续页返回空
-      if (page === 1) {
-        try {
-          const songs = await ad.search(keyword)
-          return { songs: songs.slice(0, 20), isEnd: true } as SearchResult
-        }
-        catch { return { songs: [], isEnd: true } as SearchResult }
-      }
-      return { songs: [], isEnd: true } as SearchResult
-    }),
-  )
-
-  const seen = new Set<string>()
-  const merged: MusicSong[] = []
-  let allEnd = true
-
-  for (const r of results) {
-    if (r.status !== 'fulfilled') { allEnd = true; continue }
-    if (!r.value.isEnd) allEnd = false
-    for (const s of r.value.songs) {
-      const key = `${s.source}:${s.id}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      merged.push(s)
-    }
-  }
-
-  return { songs: merged, isEnd: allEnd }
+  return runMusicSearch(keyword, Array.from(adapters.values()), page)
 }

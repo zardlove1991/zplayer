@@ -6,6 +6,7 @@
 // 可选的响应体上限（只有 MCP 进程设，见 setMaxBodyBytes）。
 import { HttpError, setPlatformHttp } from '@zplayer/shared/cli-kit'
 import type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/cli-kit'
+import { installNodePlatformStorage } from '../config/store'
 import { abortSignalFor } from '../core/deadline'
 import { redactUrl } from '../redact'
 import { isHostBlocked } from './host-gate'
@@ -280,6 +281,7 @@ function logRequest(method: string, url: string, status: number): void {
 /** main 启动第一件事；重复调用幂等。 */
 export function installNodePlatformHttp(): void {
   if (installed) return
+  installNodePlatformStorage()
   setPlatformHttp({
     client: new NodeFetchHttpClient(),
     proxyUrl: u => u, // Node 无 CORS，不需要 /__proxy/

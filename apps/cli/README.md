@@ -85,6 +85,9 @@ ZPLAYER_PACK_SOURCE=<路径|URL> node scripts/inject-builtin-pack.mjs
 | `continue_watching` | 读取本机播放器写回的进度，列出未看完的片 | — |
 | `open_in_app`（非只读） | 桌面端在线时在 App 里打开（覆盖 drpy / Emby / 音乐登录态），需先配对 | `domain`、`id`、`siteId?`、`ep?` |
 | `create_share_link`（非只读） | 让桌面端生成四类内容的分享链接，需先配对 | `domain`、`id`、`siteId?` |
+| `search_music` | 按歌名 / 歌手名跨平台找歌（CLI 兜底，桌面端没开也能用） | `keyword`、`platforms?`、`limit` |
+
+- `search_music` 只回歌名 / 歌手 / 专辑 / 平台等元数据，**不含播放地址与歌词**；内置七平台（网易 / 酷我 / 酷狗 / QQ / 咪咕 / B站 / 千千），不需要配置。
 
 - 桌面助手接口只绑 `127.0.0.1:28930–28949`，除 `/health` 与配对外全部 token 门控。首次调用由桌面弹确认框同意后下发 token，本机存 `assistant-token.json`（POSIX 0600），可 `zplayer assistant revoke` 撤销。
 
@@ -149,7 +152,7 @@ claude mcp add zplayer -- cmd /c npx -y -p @zplayer/cli zplayer-mcp
 
 ## Skill
 
-包里带五份 Agent Skills 格式的 skill（见 `skills/`）：`zplayer-source-check`（源体检）、`zplayer-find`（找片、交付深链）、`zplayer-setup`（接入与 `zplayer doctor` 自检）、`zplayer-live`（找台、节目单、回看）、`zplayer-watchlist`（接着看与追更）。什么时候该调哪个工具、结果怎么读、遇到 fake-ip / 内网地址怎么办都在里面。把整个 `skills/` 目录拷到客户端的 skills 目录即可生效：
+包里带六份 Agent Skills 格式的 skill（见 `skills/`）：`zplayer-source-check`（源体检）、`zplayer-find`（找片、交付深链）、`zplayer-setup`（接入与 `zplayer doctor` 自检）、`zplayer-live`（找台、节目单、回看）、`zplayer-watchlist`（接着看与追更）、`zplayer-music`（找歌）。什么时候该调哪个工具、结果怎么读、遇到 fake-ip / 内网地址怎么办都在里面。把整个 `skills/` 目录拷到客户端的 skills 目录即可生效：
 
 | 客户端 | 目录 |
 |---|---|

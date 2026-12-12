@@ -108,7 +108,7 @@ describe('MCP 协议往返', () => {
     await c.notify('notifications/initialized')
     const list = await c.request('tools/list')
     const tools = list.result.tools
-    expect(tools.map((t: any) => t.name)).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup', 'track_title', 'check_updates', 'continue_watching', 'open_in_app', 'create_share_link'])
+    expect(tools.map((t: any) => t.name)).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup', 'track_title', 'check_updates', 'continue_watching', 'open_in_app', 'create_share_link', 'search_music'])
     for (const t of tools) {
       expect(t.annotations).toMatchObject({ destructiveHint: false })
       expect(t.inputSchema.type).toBe('object')

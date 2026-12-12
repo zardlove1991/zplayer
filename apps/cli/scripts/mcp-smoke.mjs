@@ -15,7 +15,7 @@ const scriptDir = dirname(fileURLToPath(import.meta.url))
 const target = resolve(process.argv[2] ?? resolve(scriptDir, '..', 'dist', 'mcp.js'))
 const pkgVersion = JSON.parse(readFileSync(resolve(scriptDir, '..', 'package.json'), 'utf8')).version
 const PROTOCOL = '2025-11-25'
-const TOOL_NAMES = ['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup', 'track_title', 'check_updates', 'continue_watching', 'open_in_app', 'create_share_link']
+const TOOL_NAMES = ['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup', 'track_title', 'check_updates', 'continue_watching', 'open_in_app', 'create_share_link', 'search_music']
 
 let failures = 0
 function check(ok, label, detail) {

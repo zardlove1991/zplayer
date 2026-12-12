@@ -6,7 +6,7 @@
 //   2) 每次调用压在调用级截止内（runWithDeadline）：到点或客户端取消立即中止在途请求；
 //   3) 入参 URL 先过地址门禁预检（明确回「地址被拒绝」），传输层门禁兜住后续每一跳。
 // 「源挂了」是探测结论（不置 isError）；只有调用本身失败（入参非法 / 地址被拒 / 被取消）才是 error。
-import { createAdapter, crossSourceSearch, scoreVideoMatch, type CrossSearchHit, type SourceSearchOutcome } from '@zplayer/shared/cli-kit'
+import { BUILTIN_MUSIC_SOURCES, createAdapter, crossSourceSearch, scoreVideoMatch, type CrossSearchHit, type SourceSearchOutcome } from '@zplayer/shared/cli-kit'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -17,6 +17,7 @@ import { CancelledError, DeadlineError, runWithDeadline } from '../core/deadline
 import { readPlaybackProgress, readWatchlist, upsertWatchlist } from '../config/store'
 import { putHandles, resolveSourceHandle } from '../core/handles'
 import { catchupProgram, channelGuide, findChannels, hasChannel } from '../core/live-find'
+import { searchMusic } from '../core/music-find'
 import { resolveSiteList } from '../core/site-list'
 import { groupTitles } from '../core/title-groups'
 import { redactDeep, safeString } from '../core/safe-output'
@@ -873,6 +874,36 @@ async function continueWatchingTool(_args: z.output<typeof continueWatchingInput
 }
 
 // ---------------------------------------------------------------------------
+// search_music（第 6 步 CLI 兜底；桌面端在线时音乐搜索也可走 App 引擎）
+// ---------------------------------------------------------------------------
+
+const searchMusicInput = z.object({
+  keyword: z.string().trim().min(1).max(200).describe('歌名 / 歌手名'),
+  limit: z.number().int().min(1).max(50).default(20).describe('最多返回几首（1–50）'),
+  platforms: z.array(z.enum(BUILTIN_MUSIC_SOURCES)).optional().describe('只搜指定平台（默认全部内置平台）'),
+  timeoutSeconds: z.number().finite().default(DEFAULT_TIMEOUT_SECONDS).describe(`时间预算（秒，1–${MAX_TIMEOUT_SECONDS}）`),
+})
+
+async function searchMusicTool(args: z.output<typeof searchMusicInput>, ctx: ToolContext): Promise<ToolOutcome> {
+  const budget = budgetMs(args.timeoutSeconds)
+  const partial = { songs: [], coverage: { platforms: 0, answered: 0, failed: 0 }, timedOut: true }
+  try {
+    const result = await runWithDeadline(budget, () => searchMusic(args.keyword, {
+      limit: args.limit,
+      platforms: args.platforms,
+      timeoutMs: Math.min(budget, 10_000),
+    }), ctx)
+    return finish({
+      ...result,
+      timedOut: false,
+    }, `找歌「${args.keyword}」：${result.songs.length} 首（${result.coverage.platforms} 个平台，${result.coverage.answered} 个有结果）`)
+  }
+  catch (err) {
+    return onAbort(err, partial, `找歌「${args.keyword}」：未搜完`)
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 桌面端助手接口（第 4 步）：open_in_app / create_share_link / assistant 历史
 // ---------------------------------------------------------------------------
 
@@ -1060,6 +1091,17 @@ export const TOOLS: ToolDef[] = [
     inputSchema: shareLinkInput,
     handler: createShareLinkTool,
     annotations: { readOnlyHint: false, idempotentHint: false },
+  }),
+  tool({
+    name: 'search_music',
+    title: '找歌',
+    description: [
+      '按歌名 / 歌手名找歌：跨内置音乐平台（网易 / 酷我 / 酷狗 / QQ / 咪咕 / B站 / 千千）搜索并去重。',
+      '桌面端没开时也能用（CLI 兜底）；出参只有歌名 / 歌手 / 专辑 / 平台，不含播放地址与歌词。',
+      '没桌面端时音乐登录态不可用，VIP / 付费歌曲只回元数据，不要尝试猜播放地址。',
+    ].join(''),
+    inputSchema: searchMusicInput,
+    handler: searchMusicTool,
   }),
 ]
 

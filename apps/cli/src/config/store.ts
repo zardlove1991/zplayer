@@ -1,6 +1,7 @@
 // apps/cli/src/config/store.ts
 // 配置与缓存根。测试经 ZPLAYER_CLI_CONFIG_DIR / ZPLAYER_CLI_CACHE_DIR 重定向，
 // 绝不触碰真实用户目录。凭据优先级（spec §10.2）：env > 配置文件。
+import { setPlatformStorage } from '@zplayer/shared/cli-kit'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, chmodSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -270,4 +271,30 @@ export function saveAssistantToken(token: string): void {
 export function clearAssistantToken(): void {
   const p = assistantTokenPath()
   if (existsSync(p)) rmSync(p, { force: true })
+}
+
+/** 把 shared 的平台存储接到 CLI 配置目录（网易 deviceId 等纯模块需要跨会话稳定）。 */
+const platformStoragePath = () => join(configDir(), 'platform-storage.json')
+
+export function installNodePlatformStorage(): void {
+  const read = (): Record<string, unknown> => {
+    const p = platformStoragePath()
+    if (!existsSync(p)) return {}
+    try { return JSON.parse(readFileSync(p, 'utf8')) as Record<string, unknown> }
+    catch { return {} }
+  }
+  setPlatformStorage({
+    getSync: <T>(key: string) => read()[key] as T ?? null,
+    setSync: (key: string, value: unknown) => {
+      const all = read()
+      all[key] = value
+      mkdirSync(configDir(), { recursive: true })
+      writeFileSync(platformStoragePath(), `${JSON.stringify(all, null, 2)}\n`, 'utf8')
+    },
+    removeSync: (key: string) => {
+      const all = read()
+      delete all[key]
+      writeFileSync(platformStoragePath(), `${JSON.stringify(all, null, 2)}\n`, 'utf8')
+    },
+  })
 }

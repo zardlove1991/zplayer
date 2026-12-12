@@ -1,6 +1,6 @@
 import type { IMusicAdapter, MusicSong, MusicArtist, ArtistSongPage } from './types'
 import type { MusicQuality, LyricData, SearchResult } from './types'
-import { useHttpClient } from '@zplayer/shared/core'
+import { useHttpClient } from '../../core/http'
 import { UA_PC } from './types'
 
 const KUWO_REFERER = 'http://www.kuwo.cn/'

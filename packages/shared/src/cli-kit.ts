@@ -5,6 +5,7 @@
 //      + apps/cli/scripts/build.mjs（esbuild metafile 断言无 vue/pinia/persist-migrations/abort-shim）。
 export * from './core/types'
 export * from './core/http'
+export * from './core/storage'
 export * from './core/http-error'
 export * from './core/concurrency'
 export * from './core/url'
@@ -13,6 +14,10 @@ export * from './core/wbi-sign'
 export * from './core/binary'
 export * from './video/adapters/factory'
 export * from './video/adapters/types'
+// 音乐：纯工厂 + 跨源搜索内核 + 网易 deviceId（零 store / 零 barrel），CLI 无 Pinia 也能用
+export * from './music/adapters/types'
+export * from './music/adapters/cli-adapters'
+export { ensureNeteaseDeviceId } from './music/adapters/netease-device'
 export * from './video/site-probe'
 export * from './video/cross-search'
 export * from './video/match-score'

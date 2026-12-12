@@ -1,5 +1,5 @@
-import type { HttpClient } from '@zplayer/shared/core'
-import { useHttpClient } from '@zplayer/shared/core'
+import type { HttpClient } from '../../core/types'
+import { useHttpClient } from '../../core/http'
 
 /**
  * MusicAdapterBase：music adapter 的基类，集中 HTTP transport。

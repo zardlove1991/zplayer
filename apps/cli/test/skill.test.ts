@@ -35,7 +35,7 @@ const skillDirs = readdirSync(skillsDir, { withFileTypes: true })
   .sort()
 
 const ALL_TOOLS = [
-  'probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup', 'track_title', 'check_updates', 'continue_watching', 'open_in_app', 'create_share_link',
+  'probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup', 'track_title', 'check_updates', 'continue_watching', 'open_in_app', 'create_share_link', 'search_music',
 ] as const
 
 describe('skills/*/SKILL.md', () => {

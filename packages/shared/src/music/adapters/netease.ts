@@ -1,9 +1,9 @@
 import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage, MvDetail, MusicPlaylistDetail, MusicMvItem, MusicMvPage, MusicSuggestion } from './types'
 import type { MusicQuality, LyricData, SearchResult, MusicStreamInfo } from './types'
-import { useHttpClient } from '@zplayer/shared/core'
+import { useHttpClient } from '../../core/http'
 import { UA_PC } from './types'
 import { encryptLinux, encryptWeApi, encryptEApi } from './netease-crypto'
-import { useNeteaseDeviceStore } from '../stores/netease-device'
+import { ensureNeteaseDeviceId } from './netease-device'
 
 const LINUX_API = 'https://music.163.com/api/linux/forward'
 const DOWNLOAD_WEAPI = 'https://music.163.com/weapi/song/enhance/player/url'
@@ -137,7 +137,7 @@ export class NeteaseAdapter implements IMusicAdapter {
       appver: '3.1.17.204416',
       osver: 'Microsoft-Windows-10-Professional-build-19045-64bit',
       channel: 'netease',
-      deviceId: useNeteaseDeviceStore().ensure(),
+      deviceId: ensureNeteaseDeviceId(),
       versioncode: '140',
       mobilename: '',
       buildver: String(Math.floor(Date.now() / 1000)),

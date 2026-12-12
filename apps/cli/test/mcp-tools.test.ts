@@ -127,7 +127,7 @@ afterEach(() => {
 
 describe('注册表', () => {
   it('三个只读工具', () => {
-    expect(TOOL_NAMES).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup', 'track_title', 'check_updates', 'continue_watching', 'open_in_app', 'create_share_link'])
+    expect(TOOL_NAMES).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup', 'track_title', 'check_updates', 'continue_watching', 'open_in_app', 'create_share_link', 'search_music'])
     expect(MAX_TIMEOUT_SECONDS).toBe(25)
   })
 })
@@ -428,5 +428,12 @@ describe('桌面端助手工具', () => {
   it('非法 domain 入参被 zod 拒绝', async () => {
     const r = await callTool('open_in_app', { domain: 'unknown', id: 'v1' })
     expect(r.isError).toBe(true)
+  })
+})
+
+describe('search_music', () => {
+  it('非法平台 / 空关键词被 zod 拒绝，不发任何请求', async () => {
+    expect((await callTool('search_music', { keyword: '晴天', platforms: ['bogus'] })).isError).toBe(true)
+    expect((await callTool('search_music', { keyword: '' })).isError).toBe(true)
   })
 })

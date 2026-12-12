@@ -49,7 +49,7 @@ describe('pickNeteaseStream', () => {
 // vi.mock 工厂被提升到 import 之前执行，引用外部变量必须走 vi.hoisted
 const { requestMock } = vi.hoisted(() => ({ requestMock: vi.fn() }))
 
-vi.mock('@zplayer/shared/core', () => ({
+vi.mock('../../core/http', () => ({
   useHttpClient: () => ({ request: requestMock }),
 }))
 

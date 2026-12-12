@@ -1,5 +1,5 @@
 import CryptoJS from 'crypto-js'
-import { useHttpClient } from '@zplayer/shared/core'
+import { useHttpClient } from '../../core/http'
 import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage } from './types'
 import type { MusicQuality, LyricData, SearchResult } from './types'
 import { UA_PC } from './types'

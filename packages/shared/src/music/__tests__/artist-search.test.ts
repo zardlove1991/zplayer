@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // vi.mock 提升：外部变量必须走 vi.hoisted
 const { requestMock } = vi.hoisted(() => ({ requestMock: vi.fn() }))
-vi.mock('@zplayer/shared/core', () => ({ useHttpClient: () => ({ request: requestMock }) }))
+vi.mock('../../core/http', () => ({ useHttpClient: () => ({ request: requestMock }) }))
 
 import { NeteaseAdapter } from '../adapters/netease'
 

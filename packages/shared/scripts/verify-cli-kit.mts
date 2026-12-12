@@ -14,6 +14,7 @@ const required = [
   'fetchTvboxConfig', 'TvboxFetchError', 'parseTvboxConfig', 'mapSiteToSite', 'mapLivesToSources',
   'detectIptvFormat', 'parseM3uSource', 'parseTxtSource',
   'decodeEpgText', 'parseEpg', 'parseEpgXmltv', 'renderCatchupUrl',
+  'createMusicAdapterByKey', 'createBuiltinMusicAdapters', 'runMusicSearch', 'ensureNeteaseDeviceId',
   'isM3u8Url', 'isM3u8Body', 'isErrorContentType', 'isPlaceholderUrl',
   'decryptRemoteContent', 'isSyncStale',
 ] as const
