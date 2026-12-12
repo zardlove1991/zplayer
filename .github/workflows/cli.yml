@@ -22,10 +22,21 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: 门禁① cli-kit 纯 Node import
         run: pnpm --filter @zplayer/shared verify:cli-kit
-      - name: cli 测试（假服务，零联网）
-        run: pnpm --filter @zplayer/cli test
-      - name: cli 构建（内置门禁② metafile 断言）
+      - name: cli 测试（假服务，零联网；JSON 报告供下一步的文件数守卫读取）
+        run: pnpm --filter @zplayer/cli exec vitest run --reporter=default --reporter=json --outputFile=test-report.json
+      - name: 测试文件数守卫（vitest 并发会静默丢测试文件且不报失败）
+        run: |
+          expected=$(find apps/cli/test -name '*.test.ts' | wc -l | tr -d ' ')
+          actual=$(node -e "console.log(require('./apps/cli/test-report.json').testResults.length)")
+          echo "test files: expected=$expected actual=$actual"
+          if [ "$expected" != "$actual" ]; then
+            echo "有测试文件没被执行"
+            exit 1
+          fi
+      - name: cli 构建（内置门禁②③ metafile 断言）
         run: pnpm --filter @zplayer/cli build
+      - name: MCP 冒烟（真实 stdio，零联网）
+        run: node apps/cli/scripts/mcp-smoke.mjs
       - name: builtin/sources.json 不得被 git 跟踪（spec §13.4）
         run: |
           tracked=$(git ls-files apps/cli/builtin/sources.json)

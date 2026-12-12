@@ -1,0 +1,453 @@
+// apps/cli/src/mcp/tools.ts
+// MCP 工具的定义与实现（不依赖 SDK，可直接单测）；server.ts 只做 SDK 适配。
+// 三条铁律：
+//   1) 出参（含错误文本）一律过 redactDeep / safeString——工具返回的每个字节都会进模型上下文，
+//      而观测里的 reason / error 带上游控制的 URL 与标题；
+//   2) 每次调用压在调用级截止内（runWithDeadline）：到点或客户端取消立即中止在途请求；
+//   3) 入参 URL 先过地址门禁预检（明确回「地址被拒绝」），传输层门禁兜住后续每一跳。
+// 「源挂了」是探测结论（不置 isError）；只有调用本身失败（入参非法 / 地址被拒 / 被取消）才是 error。
+import type { IptvSource, Site } from '@zplayer/shared/cli-kit'
+import { z } from 'zod'
+import { collectObservations } from '../core/collect-observations'
+import { CancelledError, DeadlineError, runWithDeadline } from '../core/deadline'
+import { redactDeep, safeString } from '../core/safe-output'
+import { checkUrl } from '../platform/host-gate'
+import type { HostCheck } from '../platform/host-gate'
+import { probeLiveSource } from '../probe/live'
+import type { LiveSourceObservation } from '../probe/live'
+import { ProbeScheduler } from '../probe/scheduler'
+import { hostOf } from '../probe/url'
+import { probeVideoSource } from '../probe/video'
+import type { VideoObservation } from '../probe/video'
+import { mergePacks } from '../providers/merge'
+import { createSubscriptionProvider } from '../providers/subscription'
+import { SITE_TYPES } from '../providers/types'
+
+/** 客户端的默认超时普遍是 30s，单次调用必须在此之前返回 */
+export const MAX_TIMEOUT_SECONDS = 25
+export const DEFAULT_TIMEOUT_SECONDS = MAX_TIMEOUT_SECONDS
+/** 同时进行的工具调用上限：每次调用内部已并发 4–8，再叠加就是对上游的压测 */
+export const MAX_PARALLEL_CALLS = 2
+const SUBSCRIPTION_PAGE_DEFAULT = 20
+const SUBSCRIPTION_PAGE_MAX = 50
+const ISSUES_MAX = 30
+const FAILED_CHANNELS_MAX = 20
+
+export interface ToolOutcome {
+  /** true = 调用本身失败（入参非法 / 地址被拒 / 被取消 / 内部错误） */
+  isError?: boolean
+  data: Record<string, unknown>
+  /** 给模型看的摘要（已脱敏），进 content.text */
+  text: string
+}
+
+export interface ToolContext {
+  /** MCP 客户端的取消信号（notifications/cancelled） */
+  signal?: AbortSignal
+}
+
+/** 注册表里的条目：入参 schema 与处理函数在定义处成对校验，之后按擦除类型存放。 */
+export interface ToolDef {
+  name: string
+  title: string
+  description: string
+  inputSchema: z.ZodObject<z.ZodRawShape>
+  handler: (args: any, ctx: ToolContext) => Promise<ToolOutcome>
+}
+
+/** 定义工具：S 把 inputSchema 的输出类型绑到 handler 的入参（写错字段名在编译期就报）。 */
+function tool<S extends z.ZodObject<z.ZodRawShape>>(def: {
+  name: string
+  title: string
+  description: string
+  inputSchema: S
+  handler: (args: z.output<S>, ctx: ToolContext) => Promise<ToolOutcome>
+}): ToolDef {
+  return { ...def, handler: def.handler as ToolDef['handler'] }
+}
+
+// ---------------------------------------------------------------------------
+// 出参收口
+// ---------------------------------------------------------------------------
+
+function finish(data: Record<string, unknown>, text: string): ToolOutcome {
+  return { data: redactDeep(data), text: safeString(text, 1000) }
+}
+
+function failure(message: string, data: Record<string, unknown> = {}): ToolOutcome {
+  const text = safeString(message, 500)
+  return { isError: true, data: redactDeep({ ...data, message: text }), text }
+}
+
+function cancelled(): ToolOutcome {
+  return { isError: true, data: { cancelled: true }, text: '调用已被客户端取消' }
+}
+
+/** 预检或传输层门禁拒绝：带明确原因与 CLI 指引，不让模型看到含糊的「fetch failed」 */
+function blocked(check: Extract<HostCheck, { ok: false }>, url: string): ToolOutcome {
+  return failure(check.message, { blocked: true, kind: check.kind, host: hostOf(url) })
+}
+
+function budgetMs(seconds: number | undefined): number {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds)) return DEFAULT_TIMEOUT_SECONDS * 1000
+  return Math.min(Math.max(seconds, 1), MAX_TIMEOUT_SECONDS) * 1000
+}
+
+/** 截止 / 取消的统一收尾：截止 = 「没探完」的正常结论；取消 = error；其余异常原样抛给 callTool 兜底 */
+function onAbort(err: unknown, partial: Record<string, unknown>, text: string): ToolOutcome {
+  if (err instanceof DeadlineError) return finish({ ...partial, timedOut: true }, `${text}（${MAX_TIMEOUT_SECONDS} 秒内没有探完：源响应太慢或网络不通，未得出结论）`)
+  if (err instanceof CancelledError) return cancelled()
+  throw err
+}
+
+function describeSkip(reason?: string): string {
+  if (reason === 'local-gateway-required') return 'drpy 引擎源需要本机网关，MCP 无法探测'
+  if (reason === 'credentials-required') return 'Emby 源需要登录凭据，凭据只在 App / CLI 本机，MCP 无法探测'
+  if (reason === 'capability-not-declared') return '该源类型没有声明这项能力'
+  return reason ?? '未知原因'
+}
+
+/** 多个源都撞 fake-ip 时给一句总结提示（逐条 error 里已有完整指引，这里只是让模型一眼看到） */
+function fakeIpHint(issues: Array<{ error?: unknown }>): string {
+  const withError = issues.filter(i => typeof i.error === 'string')
+  return withError.length >= 2 && withError.every(i => (i.error as string).includes('fake-ip'))
+    ? '；所有域名都被解析成 fake-ip 地址，请给 zplayer-mcp 加启动参数 --dns'
+    : ''
+}
+
+// ---------------------------------------------------------------------------
+// probe_video_source
+// ---------------------------------------------------------------------------
+
+const videoInput = z.object({
+  url: z.string().trim().min(1).max(2048).describe('视频源的 CMS 接口地址（如 https://example.com/api.php/provide/vod）'),
+  type: z.enum(SITE_TYPES).default('t1').describe('接口类型，默认 t1（MacCMS 10）。emby / t4-drpys 依赖本机凭据或网关，必然返回 skipped'),
+  name: z.string().trim().min(1).max(100).optional().describe('源名称，只用于回显'),
+  deep: z.boolean().default(false).describe('true = 再验证播放地址（多一两类请求，更慢）；默认只验到详情'),
+  timeoutSeconds: z.number().finite().default(DEFAULT_TIMEOUT_SECONDS).describe(`时间预算（秒，1–${MAX_TIMEOUT_SECONDS}，超出按上限）`),
+})
+
+function videoText(host: string, obs: VideoObservation): string {
+  const head = `视频源 ${host}（${obs.type}）`
+  if (obs.status === 'ok') return `${head}可用，延迟 ${obs.latencyMs}ms${obs.checks.play?.ok ? '，播放地址可访问' : ''}`
+  if (obs.status === 'skipped') return `${head}未探测：${describeSkip(obs.reason)}`
+  return `${head}${obs.status === 'degraded' ? '部分可用' : '不可用'}：${obs.reason ?? ''}${obs.error ? `（${obs.error}）` : ''}`
+}
+
+async function probeVideo(args: z.output<typeof videoInput>, ctx: ToolContext): Promise<ToolOutcome> {
+  const pre = checkUrl(args.url)
+  if (!pre.ok) return blocked(pre, args.url)
+  const budget = budgetMs(args.timeoutSeconds)
+  const site: Site = { id: 'mcp:video', name: args.name ?? pre.host, url: args.url, type: args.type, enabled: true }
+  const started = Date.now()
+  const partial = { host: pre.host, type: args.type, status: 'fail', reason: 'timeout' }
+  try {
+    const obs = await runWithDeadline(budget, () => probeVideoSource(site, {
+      depth: args.deep ? 3 : 2,
+      samples: 1,
+      strictMobile: false,
+      includeDisabled: false,
+      // 单源工具的单请求超时 = 整个调用预算：一次请求慢就让它用满预算，到点由调用级截止收口成
+      // timedOut——比 10s 就掐断再报成 parse-error 准确。订阅体检要探很多源，那边单请求钳 10s。
+      timeoutMs: budget,
+    }, new ProbeScheduler({ concurrency: 4, retries: 0 })), ctx)
+    return finish({
+      host: pre.host,
+      type: args.type,
+      status: obs.status,
+      reason: obs.reason ?? null,
+      latencyMs: obs.latencyMs,
+      cleartext: obs.cleartext,
+      checks: obs.checks,
+      error: obs.error ?? null,
+      timedOut: false,
+      elapsedMs: Date.now() - started,
+    }, videoText(pre.host, obs))
+  }
+  catch (err) {
+    return onAbort(err, { ...partial, timedOut: true }, `视频源 ${pre.host}（${args.type}）：未探完（reason=timeout）`)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// probe_live_source
+// ---------------------------------------------------------------------------
+
+const liveInput = z.object({
+  url: z.string().trim().min(1).max(2048).describe('直播清单地址（m3u 或 txt）'),
+  name: z.string().trim().min(1).max(100).optional().describe('源名称，只用于回显'),
+  channelSample: z.number().int().min(1).max(20).default(5).describe('抽样探活的频道数（1–20，默认 5）'),
+  checkChannels: z.boolean().default(true).describe('false = 只拉取并解析清单，不探活频道'),
+  timeoutSeconds: z.number().finite().default(DEFAULT_TIMEOUT_SECONDS).describe(`时间预算（秒，1–${MAX_TIMEOUT_SECONDS}，超出按上限）`),
+})
+
+async function probeLive(args: z.output<typeof liveInput>, ctx: ToolContext): Promise<ToolOutcome> {
+  const pre = checkUrl(args.url)
+  if (!pre.ok) return blocked(pre, args.url)
+  const budget = budgetMs(args.timeoutSeconds)
+  const source: IptvSource = { id: 'mcp:live', name: args.name ?? pre.host, url: args.url, type: 'remote', enabled: true }
+  const started = Date.now()
+  const partial = { host: pre.host, status: 'fail', reason: 'timeout' }
+  try {
+    const obs = await runWithDeadline(budget, () => probeLiveSource(source, {
+      channelSample: args.channelSample,
+      timeoutMs: budget,
+      probeChannels: args.checkChannels,
+    }, new ProbeScheduler({ concurrency: 4, retries: 0 })), ctx)
+    const failed = obs.channels.filter(c => c.status === 'fail')
+    const stats = obs.channelStats
+    const verdict = obs.status === 'ok'
+      ? '可用'
+      : obs.status === 'degraded'
+        ? '部分频道不可用'
+        : obs.status === 'skipped' ? '未探测' : '不可用'
+    const probed = (stats.ok ?? 0) + (stats.fail ?? 0)
+    const failedText = failed.slice(0, 5).map(c => `${c.channelName}（${c.error ?? '探活失败'}）`).join('；')
+    return finish({
+      host: pre.host,
+      status: obs.status,
+      reason: obs.reason ?? null,
+      latencyMs: obs.latencyMs,
+      cleartext: obs.cleartext,
+      channelStats: stats,
+      failedChannels: failed.slice(0, FAILED_CHANNELS_MAX).map(c => ({ name: c.channelName, route: c.routeIndex + 1, error: c.error ?? null })),
+      failedTruncated: failed.length > FAILED_CHANNELS_MAX,
+      error: obs.error ?? null,
+      timedOut: false,
+      elapsedMs: Date.now() - started,
+    }, `直播源 ${pre.host}：${verdict}${obs.reason ? `（${obs.reason}）` : ''}；清单 ${stats.total} 个频道，探活 ${probed} 个，通过 ${stats.ok ?? 0} 个`
+      + (obs.error ? `；${obs.error}` : '')
+      + (failedText ? `；失败频道：${failedText}` : ''))
+  }
+  catch (err) {
+    return onAbort(err, { ...partial, timedOut: true }, `直播源 ${pre.host}：未探完（reason=timeout）`)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// check_subscription
+// ---------------------------------------------------------------------------
+
+const subscriptionInput = z.object({
+  url: z.string().trim().min(1).max(2048).describe('订阅地址（TVBox 配置 / m3u / txt，自动识别）'),
+  name: z.string().trim().min(1).max(100).optional().describe('订阅名称，只用于回显'),
+  kind: z.enum(['auto', 'tvbox', 'm3u', 'txt']).default('auto').describe('强制按某种格式解析；默认自动识别'),
+  domain: z.enum(['all', 'video', 'live']).default('all').describe('只体检视频源或直播源'),
+  offset: z.number().int().min(0).default(0).describe('分页起点（第一次用 0；之后用上一次返回的 nextOffset）'),
+  limit: z.number().int().min(1).max(SUBSCRIPTION_PAGE_MAX).default(SUBSCRIPTION_PAGE_DEFAULT).describe(`本页最多探测的源数（1–${SUBSCRIPTION_PAGE_MAX}）`),
+  timeoutSeconds: z.number().finite().default(DEFAULT_TIMEOUT_SECONDS).describe(`时间预算（秒，1–${MAX_TIMEOUT_SECONDS}，超出按上限）`),
+})
+
+type StatusCounts = Record<'ok' | 'degraded' | 'fail' | 'skipped', number>
+
+async function checkSubscription(args: z.output<typeof subscriptionInput>, ctx: ToolContext): Promise<ToolOutcome> {
+  const pre = checkUrl(args.url)
+  if (!pre.ok) return blocked(pre, args.url)
+  const budget = budgetMs(args.timeoutSeconds)
+  const requestTimeout = Math.min(10_000, budget)
+  const started = Date.now()
+  const remaining = () => Math.max(budget - (Date.now() - started), 250)
+
+  // 订阅沿用 CLI 的 30 分钟缓存：同一地址反复体检不重复打上游
+  const provider = createSubscriptionProvider([{ id: 'mcp', name: args.name ?? pre.host, url: args.url, kind: args.kind }], { refresh: false, timeoutMs: requestTimeout })
+  let notes: string[]
+  let merged: ReturnType<typeof mergePacks>
+  try {
+    const loaded = await runWithDeadline(remaining(), () => provider.load({ refresh: false, timeoutMs: requestTimeout }), ctx)
+    notes = loaded.notes
+    merged = mergePacks([{ id: 'subscription', pack: loaded.pack }])
+  }
+  catch (err) {
+    return onAbort(err, { host: pre.host, timedOut: true }, `订阅 ${pre.host}：拉取未完成（reason=timeout）`)
+  }
+
+  const video = args.domain === 'live' ? [] : merged.video
+  const live = args.domain === 'video' ? [] : merged.live
+  const entries: Array<{ domain: 'video' | 'live', src: Site | IptvSource }> = [
+    ...video.map(src => ({ domain: 'video' as const, src: src as Site | IptvSource })),
+    ...live.map(src => ({ domain: 'live' as const, src: src as Site | IptvSource })),
+  ]
+  const total = entries.length
+  if (!total) {
+    return failure(notes.length ? `订阅没有解析出任何源：${notes[0]}` : '订阅里没有任何源', { host: pre.host, total: 0, notes: notes.slice(0, 10) })
+  }
+
+  const offset = Math.min(Math.max(args.offset, 0), total - 1)
+  const limit = Math.min(Math.max(args.limit, 1), SUBSCRIPTION_PAGE_MAX)
+  const page = entries.slice(offset, offset + limit)
+  const indexOf = new Map<unknown, number>()
+  page.forEach((e, i) => indexOf.set(e.src, offset + i))
+  // 每个源一探完就落账：硬截止打断时 collectObservations 的整体返回值拿不到，
+  // 靠这张表保住已完成的部分，并算出下一次该从哪里继续
+  const done = new Map<number, any>()
+  let timedOut = false
+  try {
+    await runWithDeadline(remaining(), () => collectObservations(
+      {
+        video: page.filter(e => e.domain === 'video').map(e => e.src as Site),
+        live: page.filter(e => e.domain === 'live').map(e => e.src as IptvSource),
+      },
+      'all',
+      {
+        depth: 1,
+        samples: 1,
+        channelSample: 3,
+        includeDisabled: false,
+        channels: true,
+        strictMobile: false,
+        timeoutMs: requestTimeout,
+        concurrency: 8,
+        retries: 0,
+      },
+      new ProbeScheduler({ concurrency: 8, retries: 0 }),
+      (src, obs) => {
+        const i = indexOf.get(src)
+        if (i !== undefined) done.set(i, obs)
+      },
+    ), ctx)
+  }
+  catch (err) {
+    if (err instanceof DeadlineError) timedOut = true
+    else if (err instanceof CancelledError) return cancelled()
+    else throw err
+  }
+
+  const summary: Record<'video' | 'live', StatusCounts> = { video: emptyCounts(), live: emptyCounts() }
+  const issues: Array<Record<string, unknown>> = []
+  for (const i of [...done.keys()].sort((a, b) => a - b)) {
+    const entry = entries[i]!
+    const obs = done.get(i)!
+    summary[entry.domain][obs.status as keyof StatusCounts]++
+    if (obs.status !== 'ok') {
+      issues.push({
+        domain: entry.domain,
+        name: obs.name,
+        host: hostOf((entry.src as Site).url),
+        type: obs.type ?? 'live',
+        status: obs.status,
+        reason: obs.reason ?? null,
+        error: obs.error ?? null,
+        ...(entry.domain === 'live' && obs.channelStats ? { channelStats: obs.channelStats } : {}),
+      })
+    }
+  }
+
+  // 下一页起点：没探完 = 页内第一个没落账的位次；探完了 = 本页之后
+  let nextOffset: number | null = null
+  if (timedOut) {
+    for (let i = offset; i < offset + page.length; i++) {
+      if (!done.has(i)) {
+        nextOffset = i
+        break
+      }
+    }
+  }
+  if (nextOffset === null && offset + page.length < total) nextOffset = offset + page.length
+
+  const truncated = issues.length > ISSUES_MAX
+  const counts = (d: 'video' | 'live') => summary[d]
+  const line = (d: 'video' | 'live') => `${d === 'video' ? '视频源' : '直播源'} ok ${counts(d).ok} / 降级 ${counts(d).degraded} / 失败 ${counts(d).fail} / 跳过 ${counts(d).skipped}`
+  const shown = issues.slice(0, ISSUES_MAX)
+  const issueText = shown.slice(0, 5).map(i => `${i.name}（${i.domain} ${i.type}）${i.status}${i.reason ? ` ${i.reason}` : ''}`).join('；')
+  const data = {
+    host: pre.host,
+    kind: args.kind,
+    domain: args.domain,
+    total,
+    offset,
+    limit: page.length,
+    probed: done.size,
+    summary,
+    issues: shown,
+    truncated,
+    notes: notes.slice(0, 10),
+    nextOffset,
+    timedOut,
+    elapsedMs: Date.now() - started,
+  }
+  const text = `订阅 ${pre.host}：共 ${total} 个源，本页从 ${offset} 起探了 ${done.size} 个；${line('video')}；${line('live')}`
+    + (issueText ? `；问题源：${issueText}` : '')
+    + (truncated ? `（问题源共 ${issues.length} 个，只列前 ${ISSUES_MAX} 个）` : '')
+    + (timedOut ? '；时间预算用完，本页没探完' : '')
+    + fakeIpHint(shown as Array<{ error?: unknown }>)
+    + (nextOffset !== null ? `；还有没探的，下一次用 offset=${nextOffset}` : '；已全部探完')
+    + (notes.length && done.size === 0 ? `；${notes[0]}` : '')
+  return finish(data, text)
+}
+
+function emptyCounts(): StatusCounts {
+  return { ok: 0, degraded: 0, fail: 0, skipped: 0 }
+}
+
+// ---------------------------------------------------------------------------
+// 注册表 + 调用入口
+// ---------------------------------------------------------------------------
+
+/** 只读探测：不写任何东西，同参数重复调用结论一致，会访问公网上游。 */
+export const TOOL_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } as const
+
+export const TOOLS: ToolDef[] = [
+  tool({
+    name: 'probe_video_source',
+    title: '探测视频源',
+    description: [
+      '探测一个视频源（采集站 CMS 接口）当前是否可用：可达性、分类、搜索与详情是否自洽；deep=true 时再验证播放地址。',
+      '只发只读请求。本机 / 内网 / 保留地址会被拒绝——那类源请改用 CLI（zplayer probe）。',
+    ].join(''),
+    inputSchema: videoInput,
+    handler: probeVideo,
+  }),
+  tool({
+    name: 'probe_live_source',
+    title: '探测直播源',
+    description: [
+      '探测一个直播源（m3u / txt 清单地址）：拉取并解析清单，再抽样探活若干频道的流地址。',
+      '只发只读请求。本机 / 内网 / 保留地址会被拒绝——那类源请改用 CLI（zplayer probe）。',
+    ].join(''),
+    inputSchema: liveInput,
+    handler: probeLive,
+  }),
+  tool({
+    name: 'check_subscription',
+    title: '订阅体检',
+    description: [
+      '对一个订阅地址做快速体检（TVBox 配置 / m3u / txt 自动识别）：逐个探测其中的视频源与直播源，只列出有问题的。',
+      '源多时分页：把返回的 nextOffset 作为下一次的 offset，直到它为 null。只发只读请求。',
+      '本机 / 内网 / 保留地址的源会被拒绝（那类源请改用 CLI）。',
+    ].join(''),
+    inputSchema: subscriptionInput,
+    handler: checkSubscription,
+  }),
+]
+
+export const TOOL_NAMES = TOOLS.map(t => t.name)
+
+let activeCalls = 0
+
+function describeIssues(error: z.ZodError): string {
+  return error.issues.slice(0, 5).map(i => `${i.path.join('.') || '(根)'}：${i.message}`).join('；')
+}
+
+/** 工具调用的唯一入口：入参校验 → 并发闸 → 处理函数（任何抛出的异常都收口成已脱敏的 error 结果）。 */
+export async function callTool(name: string, rawArgs: unknown, ctx: ToolContext = {}): Promise<ToolOutcome> {
+  const tool = TOOLS.find(t => t.name === name)
+  if (!tool) return failure(`未知工具：${String(name)}`)
+  const parsed = tool.inputSchema.safeParse(rawArgs ?? {})
+  if (!parsed.success) return failure(`入参不合法：${describeIssues(parsed.error)}`)
+  if (ctx.signal?.aborted) return cancelled()
+  if (activeCalls >= MAX_PARALLEL_CALLS) {
+    return failure(`已有 ${activeCalls} 个探测在进行（上限 ${MAX_PARALLEL_CALLS}），等它们返回后再试`, { busy: true })
+  }
+  activeCalls++
+  try {
+    return await tool.handler(parsed.data as never, ctx)
+  }
+  catch (err) {
+    if (err instanceof CancelledError) return cancelled()
+    // 兜底：处理函数抛出的任何文本都不得原样进模型上下文
+    return failure(`探测时发生内部错误：${err instanceof Error ? err.message : String(err)}`)
+  }
+  finally {
+    activeCalls--
+  }
+}

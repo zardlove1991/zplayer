@@ -8,6 +8,7 @@
 import type { LookupFunction } from 'node:net'
 import { lookup as systemLookup } from 'node:dns'
 import { Agent, setGlobalDispatcher } from 'undici'
+import { boundedFetch } from './node-fetch-client'
 
 export const DEFAULT_DOH_ENDPOINT = 'https://doh.pub/dns-query'
 
@@ -69,7 +70,8 @@ export async function resolveHostIps(
 
   const url = `${endpoint}${endpoint.includes('?') ? '&' : '?'}name=${encodeURIComponent(hostname)}&type=A`
   try {
-    const resp = await fetch(url, {
+    // 响应体上限随进程（MCP 才有）；DoH 应答只有几百字节，包一层是为了「进程内整包读取都有界」没有例外
+    const resp = await boundedFetch()(url, {
       headers: { accept: 'application/dns-json' },
       signal: AbortSignal.timeout(opts.timeoutMs ?? 5_000),
     })

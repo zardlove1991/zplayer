@@ -45,6 +45,8 @@ export interface LiveSourceObservation {
   checkedAt: string
   /** ok/fail 只在探过频道时填写；--no-channels 时只有 total（ok:0/N 会读成「全挂」） */
   channelStats: { total: number, ok?: number, fail?: number }
+  /** 清单拉取 / 解析失败的具体原因（仅 reason='parse-error' 时填写） */
+  error?: string | null
   channels: ChannelObservation[]
 }
 
@@ -85,6 +87,8 @@ export async function probeLiveSource(
       entity: 'source', domain: 'live', sourceId: source.id, name: source.name,
       status: 'fail', reason: 'parse-error', cleartext, latencyMs: Date.now() - started, checkedAt,
       channelStats: { total: 0, ok: 0, fail: 0 }, channels: [],
+      // 具体原因（HTTP 状态 / 超时 / 地址被门禁拒绝 / 解析异常）：只有 reason='parse-error' 时看不出是哪一种
+      error: parseError,
     }
   }
   if (channels.length === 0) {

@@ -5,14 +5,17 @@
 // 判定诚实度约定：只标机器可可靠判定的 kind；判不了的归 network 并把原始错误文本留进 raw，
 // 宁可 kind 粗也不要错误的 kind（AGENTS「request:fail 无具体原因」教训的类型化收口）。
 
-export type HttpErrorKind = 'cleartext-blocked' | 'cors' | 'timeout' | 'http' | 'network'
+// 'body-too-large'：客户端设了响应体读取上限且已超出（目前只有 CLI 的 MCP 进程会设）。
+// 与 network 分开是为了不被重试——同一个地址再拉一次还是这么大。
+export type HttpErrorKind = 'cleartext-blocked' | 'cors' | 'timeout' | 'http' | 'network' | 'body-too-large'
 
 const KIND_HINTS: Record<HttpErrorKind, string> = {
   'cleartext-blocked': 'APP 端明文 HTTP 被系统拦截（ATS/cleartext），改用 https 端点',
   'cors': '跨域被拦（仅浏览器形态）',
   'timeout': '请求超时',
   'http': '上游返回非 2xx',
-  'network': '网络失败（DNS/连接失败/原因未知），原始错误见末尾',
+  'network': '网络失败（DNS/连接失败/原因未知），原始错误文本见末尾',
+  'body-too-large': '响应体超过客户端的读取上限',
 }
 
 export interface HttpErrorShape {

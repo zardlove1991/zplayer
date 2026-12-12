@@ -1,15 +1,25 @@
 {
   "name": "@zplayer/cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
-  "description": "zplayer CLI：与 App 同源逻辑的视频/直播源探针",
+  "description": "zplayer CLI：与 App 同源逻辑的视频/直播源探针，含 zplayer-mcp（stdio MCP 服务）",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zardlove1991/zplayer.git",
+    "directory": "apps/cli"
+  },
   "bin": {
-    "zplayer": "./dist/cli.js"
+    "zplayer": "./dist/cli.js",
+    "zplayer-mcp": "./dist/mcp.js"
   },
   "files": [
     "dist/cli.js",
     "dist/cli.js.map",
+    "dist/mcp.js",
+    "dist/mcp.js.map",
     "builtin/sources.example.json",
+    "skills/",
     "README.md"
   ],
   "publishConfig": {
@@ -21,19 +31,20 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "mcp:smoke": "node scripts/mcp-smoke.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": {
-    "@zplayer/shared": "workspace:*",
-    "commander": "^14.0.0",
-    "string-width": "^5.1.1",
-    "undici": "^7.29.0"
-  },
   "devDependencies": {
+    "@modelcontextprotocol/server": "^2.5.0",
+    "@zplayer/shared": "workspace:*",
     "@types/node": "catalog:",
+    "commander": "^14.0.0",
     "esbuild": "^0.25.0",
+    "string-width": "^5.1.1",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "undici": "^7.29.0",
+    "vitest": "catalog:",
+    "zod": "^4.2.0"
   }
 }

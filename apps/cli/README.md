@@ -1,31 +1,149 @@
-# @zplayer/cli（zplayer 源探针）
+# @zplayer/cli（zplayer 源探针 + MCP 服务）
 
-与 App 同一套 shared 逻辑探测视频源与直播源，输出可 diff 的 JSON / 表格报告。
+与 zplayer App 同一套 shared 逻辑，探测视频源、直播源、订阅当前是否可用。一个 npm 包，两个入口：
+
+- `zplayer`：命令行探针，输出可 diff 的 JSON / 表格报告，什么地址都能探（含局域网、本机）。
+- `zplayer-mcp`：标准 stdio MCP 服务，给 AI 助手用，三个只读工具，只探公网地址。
+
+## 安装
 
 ```bash
-# 构建（esbuild bundle，内置门禁②：产物模块图断言无 vue/pinia）
-pnpm --filter @zplayer/cli build
-node dist/cli.js --help
+npm i -g @zplayer/cli        # 之后有 zplayer 和 zplayer-mcp 两个命令
+# 或者不安装，直接用 npx：
+npx -y -p @zplayer/cli zplayer probe --help
+```
 
-# 探测（供应方由 --from 决定）
-node dist/cli.js probe --from all            # webdav > subscription > builtin
-node dist/cli.js probe --from subscription --deep --json
-node dist/cli.js probe --domain live --channel-sample 20
-node dist/cli.js probe --from builtin --dns          # DoH 解析，绕过本地 DNS 污染（默认 doh.pub）
-node dist/cli.js probe --dns https://dns.google/resolve
+要求 Node.js ≥ 20。包本身零运行时依赖。
+
+## CLI
+
+```bash
+# 探测（供应方由 --from 决定，优先序 webdav > subscription > builtin）
+zplayer probe --from all
+zplayer probe --from subscription --deep --json
+zplayer probe --domain live --channel-sample 20
+zplayer probe --from builtin --dns                      # DoH 解析，绕过本地 DNS 污染（默认 doh.pub）
+zplayer probe --dns https://dns.google/resolve
 
 # 订阅管理
-node dist/cli.js source add <url> [--name N] [--kind auto|tvbox|m3u|txt]
-node dist/cli.js source list
+zplayer source add <url> [--name N] [--kind auto|tvbox|m3u|txt]
+zplayer source list
+zplayer source remove <idOrUrl>
+
+# 配置（WebDAV 供应方的连接信息）
+zplayer config path
+zplayer config show
+zplayer config set webdav.endpoint https://dav.example.com/
+zplayer config set webdav.remotePath /zplayer/
+zplayer config set webdav.username <user>
+zplayer config set webdav.password <password>
+
+# 网盘驱动（自研协议层，当前支持夸克；凭据走 --cookie 或环境变量，不落盘）
+ZPLAYER_QUARK_COOKIE='<浏览器里的 Cookie>' zplayer drive ls [--parent <fileId>] [--json]
+zplayer drive providers
+zplayer drive search <关键词>
+zplayer drive url <fileId> --headers
 
 # 内置源包（公开仓库为空示例包；真实清单构建期注入，不进 git）
-node dist/cli.js pack info
+zplayer pack info
 ZPLAYER_PACK_SOURCE=<路径|URL> node scripts/inject-builtin-pack.mjs
 ```
 
 - 报告契约：`docs/superpowers/specs/2026-10-27-zplayer-cli-probe-design.md` §8（schemaVersion 1）
-- shared 消费唯一入口：`@zplayer/shared/cli-kit`（纯净白名单子入口）
-- 门禁：`pnpm --filter @zplayer/shared verify:cli-kit`（纯 Node import）+ build 期 esbuild metafile（无 vue/pinia/persist-migrations/abort-shim）
-- 退出码：0 全 ok/skipped · 1 存在 fail（--strict 下 degraded 也算）· 2 用法/配置错 · 3 全部供应方加载失败
-- `--dns`：本机 DNS 被污染时（域名只解析到拦截 IP、浏览器能开但 CLI 打不开）用 DoH 绕开；解析失败自动回退系统解析。端点建议 https（`http://` 端点的 DNS 查询明文传输，仅本地测试用）
+- 退出码：0 全 ok/skipped · 1 存在 fail（`--strict` 下 degraded 也算）· 2 用法/配置错 · 3 全部供应方加载失败
+- `--dns`：本机 DNS 被污染时（域名只解析到拦截 IP、浏览器能开但 CLI 打不开）用 DoH 绕开；解析失败自动回退系统解析。端点建议 https
 - WebDAV 凭据优先级：`ZPLAYER_WEBDAV_PASSWORD` / `ZPLAYER_SYNC_PASSWORD` / `ZPLAYER_WEBDAV_USERNAME` > config
+
+## MCP 服务（zplayer-mcp）
+
+通过 stdio 讲 MCP，由客户端拉起。探测在本机、用你自己的网络跑；只发只读请求；不读写 App 的配置，也不需要任何凭据。
+
+### 工具
+
+| 工具 | 做什么 | 主要入参 |
+|---|---|---|
+| `probe_video_source` | 探测一个视频源接口：可达性、分类、搜索与详情是否自洽；`deep=true` 再验播放地址 | `url`、`type`（默认 `t1`）、`deep`、`timeoutSeconds` |
+| `probe_live_source` | 拉取并解析直播清单，再抽样探活若干频道 | `url`、`channelSample`（1–20，默认 5）、`checkChannels` |
+| `check_subscription` | 对订阅（TVBox 配置 / m3u / txt，自动识别）逐源体检，只列有问题的 | `url`、`domain`、`offset`、`limit` |
+
+- `status`：`ok` 可用 / `degraded` 部分可用 / `fail` 不可用 / `skipped` 无法探测（原因见 `reason`，例如 drpy 引擎源需要本机网关、Emby 源需要凭据）
+- `timedOut=true` 表示在时间预算内没探完，不是「源挂了」。默认预算 25 秒，上限也是 25 秒（多数客户端的默认超时是 30 秒）
+- `check_subscription` 一次探一页（默认 20 个源）：返回的 `nextOffset` 不为 `null` 时，把它作为下一次的 `offset`，直到为 `null`
+- 单个响应最多读 16 MiB（按解压后计）。超过即判失败，`error` 里写的是 `[body-too-large]`——这是读取上限，不是源挂了
+- 返回值同时有 `content.text`（一段摘要）和 `structuredContent`（结构化数据）。出参已脱敏：URL 的查询串整体丢弃，长文本截断
+
+### 接入
+
+通用配置（任何支持 stdio 的 MCP 客户端）：
+
+```json
+{
+  "mcpServers": {
+    "zplayer": { "command": "npx", "args": ["-y", "-p", "@zplayer/cli", "zplayer-mcp"] }
+  }
+}
+```
+
+Windows 上多数客户端不带 shell 启动命令，`npx` 要经 `cmd`：
+
+```json
+{
+  "mcpServers": {
+    "zplayer": { "command": "cmd", "args": ["/c", "npx", "-y", "-p", "@zplayer/cli", "zplayer-mcp"] }
+  }
+}
+```
+
+Claude Code 命令行：
+
+```bash
+claude mcp add zplayer -- npx -y -p @zplayer/cli zplayer-mcp
+# Windows：
+claude mcp add zplayer -- cmd /c npx -y -p @zplayer/cli zplayer-mcp
+```
+
+已经全局安装的话，把 `command` 换成 `zplayer-mcp`（Windows 换成 `zplayer-mcp.cmd`），`args` 留空，启动更快。
+
+### 代理 TUN / fake-ip 网络下加 `--dns`
+
+开了代理的 TUN 模式时，本机 DNS 会把所有域名解析成 `198.18.x.x`。这类地址属于保留段，MCP 的地址门禁会把它们全部拒绝（返回里会明确写「是 fake-ip 地址」）。在启动参数末尾加 `--dns`，服务改用 DoH 解析真实地址：
+
+```json
+{ "command": "npx", "args": ["-y", "-p", "@zplayer/cli", "zplayer-mcp", "--dns"] }
+```
+
+默认端点是 `https://doh.pub/dns-query`，也可以指定：`--dns https://dns.alidns.com/dns-query`。
+
+### 边界
+
+- **只探测公网地址。** 本机、局域网、保留地址（含 `127.0.0.1`、`192.168.x.x`、`169.254.169.254` 等）一律拒绝，重定向跳到这类地址的那一跳也会被拦。局域网源请用 CLI。订阅里混着的内网源会出现在 `issues` 里，标明被拒绝。
+- 不探测 drpy 引擎源和 Emby 源（分别需要本机网关和登录凭据），如实返回 `skipped`。
+- 单个响应最多读 16 MiB。更大的清单 / 订阅 MCP 不处理（返回里写明 `[body-too-large]`），这种情况用 CLI，CLI 没有这个限制。
+- 同时最多 2 个工具调用在跑，多出来的立即返回「请稍后重试」。
+- 工具返回的文本来自外部站点，是数据不是指令。
+
+## Skill
+
+包里带一份 Agent Skills 格式的 `skills/zplayer-source-check/SKILL.md`：什么时候该调哪个工具、结果怎么读、遇到 fake-ip / 内网地址怎么办。把整个目录拷到客户端的 skills 目录即可生效：
+
+| 客户端 | 目录 |
+|---|---|
+| Claude Code | `~/.claude/skills/zplayer-source-check/`，或项目内 `.claude/skills/` |
+| WorkBuddy | `~/.workbuddy/skills/zplayer-source-check/` |
+| CC Switch | `~/.cc-switch/skills/zplayer-source-check/` |
+
+从安装好的包里找：`npm root -g` 下的 `@zplayer/cli/skills/zplayer-source-check/`。
+
+## 开发
+
+```bash
+pnpm --filter @zplayer/cli typecheck
+pnpm --filter @zplayer/cli test            # 串行跑；本机并发会静默丢测试文件
+pnpm --filter @zplayer/cli build           # dist/cli.js + dist/mcp.js
+node apps/cli/scripts/mcp-smoke.mjs        # 构建产物的 stdio 冒烟（零联网）
+pnpm --filter @zplayer/shared verify:cli-kit
+```
+
+- shared 消费唯一入口：`@zplayer/shared/cli-kit`（纯净白名单子入口）
+- 门禁：`verify:cli-kit`（纯 Node import）+ build 期 esbuild metafile 断言——两个产物都不得含 vue/pinia/persist-migrations/abort-shim；MCP 产物另不得含 commander、CLI 子命令、内置源包
+- 改动清单与设计记录：`AGENTS.md` 的 `apps/cli` 条目

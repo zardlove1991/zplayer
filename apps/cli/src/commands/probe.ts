@@ -3,13 +3,11 @@
 // runCli 收口返回 process.exitCode；commander 的 help/version 退出码 0、用法错误 2。
 // 注意：esbuild 打包会把 commander 类改名（CommanderError→CommanderError2），err.name 不可靠。
 import { Command, InvalidArgumentError } from 'commander'
-import { createRequire } from 'node:module'
 import { loadConfig, resolveCredentials } from '../config/store'
+import { collectObservations } from '../core/collect-observations'
+import type { ProbeDomain } from '../core/collect-observations'
 import { DEFAULT_DOH_ENDPOINT, installDohResolver } from '../platform/doh'
 import { setVerboseLogging } from '../platform/node-fetch-client'
-import { applyStrictMobile } from '../probe/judge'
-import { probeLiveSource } from '../probe/live'
-import { probeVideoSource } from '../probe/video'
 import { ProbeScheduler } from '../probe/scheduler'
 import { createBuiltinProvider } from '../providers/builtin'
 import { mergePacks } from '../providers/merge'
@@ -21,6 +19,7 @@ import { registerConfigCommand } from './config'
 import { registerDriveCommand } from './drive'
 import { registerPackCommand } from './pack'
 import { registerSourceCommand } from './source'
+import { toolVersion } from '../tool-version'
 
 export interface CliIo {
   stdout: (s: string) => void
@@ -34,7 +33,7 @@ export const defaultIo: CliIo = {
 
 export function createProgram(io: CliIo): Command {
   const program = new Command()
-  program.name('zplayer').description('zplayer 源探针 CLI').version('0.1.0').exitOverride()
+  program.name('zplayer').description('zplayer 源探针 CLI').version(toolVersion()).exitOverride()
   program.configureOutput({ writeOut: io.stdout, writeErr: io.stderr })
   registerConfigCommand(program, io)
   registerSourceCommand(program, io)
@@ -247,88 +246,33 @@ async function runProbe(args: ProbeArgs, io: CliIo): Promise<number> {
 
   // 3. 合并去重 → SourceSet（优先序已按 webdav > subscription > builtin 传入）
   const merged = mergePacks(packs)
+  // CLI 的 --deadline 是建议值：过期后尚未开始的源记 skipped/deadline，进行中的探测不打断
+  // （硬截止只属于 MCP 调用，见 core/deadline.ts）
   const scheduler = new ProbeScheduler({
     concurrency: options.concurrency,
     retries: options.retries,
     deadlineAt: Date.now() + args.deadline,
   })
 
-  const sourceObs: any[] = []
-  const channelObs: any[] = []
-  let cleartextCount = 0
-
-  const deadlineSkip = (domain: 'video' | 'live') => ({
-    entity: 'source',
-    domain,
-    sourceId: 'deadline',
-    name: '（截止前未开始）',
-    type: domain === 'video' ? 'video' : 'live',
-    status: 'skipped',
-    reason: 'deadline',
-    cleartext: false,
-    latencyMs: 0,
-    checkedAt: new Date().toISOString(),
-    depth,
-    samples: options.samples,
-    checks: {},
-    error: null,
-  })
-
-  // 4. video 域
-  const videoSites = args.domain === 'live'
-    ? []
-    : merged.video.filter(s => args.includeDisabled || s.enabled !== false)
-  // 用 mapSources 的有序返回值（输入序）而非 worker 内副作用 push（完成序）：
-  // 报告宣称确定性可 diff，观测顺序必须不随完成时序漂移
-  const videoResults = await scheduler.mapSources(videoSites, async (site): Promise<any> => {
-    if (scheduler.isPastDeadline()) {
-      return { ...deadlineSkip('video'), sourceId: site.id, name: site.name, type: site.type }
-    }
-    const obs = await probeVideoSource(site, {
+  // 4-5. 探测循环（与 MCP 工具共用同一实现）
+  const { sourceObservations: sourceObs, channelObservations: channelObs, cleartextCount }
+    = await collectObservations(merged, args.domain as ProbeDomain, {
       depth,
       samples: options.samples,
-      strictMobile: options.strictMobile,
-      includeDisabled: options.includeDisabled,
-      timeoutMs: args.timeout,
-    }, scheduler)
-    if (obs.cleartext && obs.status !== 'skipped') cleartextCount++
-    return obs
-  })
-  sourceObs.push(...videoResults)
-
-  // 5. live 域（源级必做；频道探活受 --channels）
-  const liveSources = args.domain === 'video' ? [] : merged.live
-  const liveResults = await scheduler.mapSources(liveSources, async (src): Promise<any> => {
-    if (scheduler.isPastDeadline()) {
-      return { ...deadlineSkip('live'), sourceId: src.id, name: src.name }
-    }
-    const obs = await probeLiveSource(src, {
       channelSample: options.channelSample,
+      includeDisabled: options.includeDisabled,
+      channels: options.channels,
+      strictMobile: options.strictMobile,
       timeoutMs: args.timeout,
-      probeChannels: options.channels,
+      concurrency: options.concurrency,
+      retries: options.retries,
+    // domain 已在上方校验为 all|video|live
     }, scheduler)
-    if (obs.cleartext && obs.status !== 'skipped') cleartextCount++
-    if (options.strictMobile) {
-      const sm = applyStrictMobile({ status: obs.status, reason: obs.reason }, obs.cleartext)
-      obs.status = sm.status
-      obs.reason = sm.reason
-    }
-    channelObs.push(...obs.channels)
-    obs.channels = []
-    return obs
-  })
-  sourceObs.push(...liveResults)
 
   // 6. 报告 + 输出 + 退出码
-  const require0 = createRequire(import.meta.url)
-  let toolVersion = '0.1.0'
-  try {
-    toolVersion = require0('../../package.json').version ?? toolVersion
-  }
-  catch { /* dist 内路径解析失败用默认 */ }
   const report = buildReport({
     generatedAt: new Date().toISOString(),
-    toolVersion,
+    toolVersion: toolVersion(),
     options,
     providers,
     conflicts: merged.conflicts,

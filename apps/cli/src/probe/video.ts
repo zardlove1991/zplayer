@@ -6,7 +6,7 @@ import {
   createAdapter, describeHttpError, filterRelevantResults, isSearchRelevant, resolveMediaFromPlayPage,
 } from '@zplayer/shared/cli-kit'
 import type { CmsCategory, CmsVideoList, ICmsAdapter, Site } from '@zplayer/shared/cli-kit'
-import { httpProbe } from '../platform/node-fetch-client'
+import { boundedFetch, httpProbe } from '../platform/node-fetch-client'
 import { parseEpisodeCompound } from './episode'
 import { applyStrictMobile, judgeVideo } from './judge'
 import type { ProbeStatus } from './judge'
@@ -183,7 +183,11 @@ export async function probeVideoSource(site: Site, opts: VideoProbeOptions, sche
   if (site.type === 'bilibili' && verdict.status === 'fail') verdict = { status: 'degraded', reason: verdict.reason }
   if (opts.strictMobile) verdict = applyStrictMobile(verdict, base.cleartext)
   // depth 记实际执行档位：bilibili 被钳到 L1 时如实反映，不回显用户原始 --deep
-  return { ...base, status: verdict.status, reason: verdict.reason, latencyMs, checks: buildChecks(facts), depth }
+  // error 记第一条失败原因：reason 只是机器分类（network-error / http-error / no-categories），看不出
+  // 具体是超时、403、还是地址被门禁拒绝；L0 拿到非 2xx 而后续步骤没有更具体的原因时，回 HTTP 状态码
+  const error = l0Error ?? facts.categories?.error ?? facts.search?.error ?? facts.detail?.error ?? facts.play?.error
+    ?? (l0Status !== undefined && (l0Status < 200 || l0Status >= 300) ? `HTTP ${l0Status}` : null)
+  return { ...base, status: verdict.status, reason: verdict.reason, latencyMs, checks: buildChecks(facts), depth, error }
 }
 
 /**
@@ -215,7 +219,8 @@ async function probePlay(
     }
   }
   if (!DIRECT_MEDIA_RE.test(target)) {
-    const viaPage = await resolveMediaFromPlayPage(parsed.url, { timeoutMs })
+    // 播放页整包读进内存：走带响应体上限的 fetch（MCP 进程才有上限，CLI 下就是全局 fetch）
+    const viaPage = await resolveMediaFromPlayPage(parsed.url, { timeoutMs, fetchImpl: boundedFetch() })
     if (viaPage) {
       target = viaPage
       header = undefined

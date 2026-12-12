@@ -47,3 +47,6 @@ apps/desktop/cache/
 # E2E（@zplayer/e2e）运行产物
 apps/e2e/test-results/
 apps/e2e/playwright-report/
+
+# CLI 测试 JSON 报告（cli.yml 的测试文件数守卫读它，本地复现同命令时会生成）
+apps/cli/test-report.json

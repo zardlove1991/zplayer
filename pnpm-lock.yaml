@@ -48,32 +48,37 @@ importers:
         version: 2.10.8
 
   apps/cli:
-    dependencies:
+    devDependencies:
+      '@modelcontextprotocol/server':
+        specifier: ^2.5.0
+        version: 2.5.0
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.1
       '@zplayer/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       commander:
         specifier: ^14.0.0
         version: 14.0.3
-      string-width:
-        specifier: ^5.1.1
-        version: 5.1.2
-      undici:
-        specifier: ^7.29.0
-        version: 7.29.0
-    devDependencies:
-      '@types/node':
-        specifier: 'catalog:'
-        version: 22.20.1
       esbuild:
         specifier: ^0.25.0
         version: 0.25.12
+      string-width:
+        specifier: ^5.1.1
+        version: 5.1.2
       typescript:
         specifier: 'catalog:'
         version: 5.5.4
+      undici:
+        specifier: ^7.29.0
+        version: 7.29.0
       vitest:
         specifier: 'catalog:'
-        version: 2.1.9(@types/node@22.20.1)(happy-dom@21.0.4(bufferutil@4.1.0)(utf-8-validate@6.0.6))(jsdom@16.7.0(bufferutil@4.1.0)(utf-8-validate@6.0.6))(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@21.0.4(bufferutil@4.1.0))(jsdom@16.7.0(bufferutil@4.1.0))(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
+      zod:
+        specifier: ^4.2.0
+        version: 4.6.7
 
   apps/desktop:
     dependencies:
@@ -322,7 +327,7 @@ importers:
         version: 6.4.3(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)(tsx@4.23.5)(yaml@2.9.0)
       vitest:
         specifier: 'catalog:'
-        version: 2.1.9(@types/node@22.20.1)(happy-dom@21.0.4(bufferutil@4.1.0)(utf-8-validate@6.0.6))(jsdom@16.7.0(bufferutil@4.1.0)(utf-8-validate@6.0.6))(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@21.0.4(bufferutil@4.1.0))(jsdom@16.7.0(bufferutil@4.1.0))(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
       vue-tsc:
         specifier: 'catalog:'
         version: 2.2.12(typescript@5.5.4)
@@ -645,10 +650,10 @@ importers:
         version: 1.5.6
       '@vitejs/plugin-vue':
         specifier: ^5.2.1
-        version: 5.2.4(vite@5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0))(vue@3.5.40(typescript@5.5.4))
+        version: 5.2.4(vite@6.4.3(@types/node@26.1.2)(jiti@2.7.0)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)(tsx@4.23.5)(yaml@2.9.0))(vue@3.5.40(typescript@5.5.4))
       '@vitejs/plugin-vue-jsx':
         specifier: ^4.1.1
-        version: 4.2.0(vite@5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0))(vue@3.5.40(typescript@5.5.4))
+        version: 4.2.0(vite@6.4.3(@types/node@26.1.2)(jiti@2.7.0)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)(tsx@4.23.5)(yaml@2.9.0))(vue@3.5.40(typescript@5.5.4))
       '@vue/test-utils':
         specifier: ^2.5.1
         version: 2.5.1(@vue/compiler-dom@3.5.40)(@vue/server-renderer@3.5.40)(vue@3.5.40(typescript@5.5.4))
@@ -2809,6 +2814,14 @@ packages:
     resolution: {integrity: sha512-9QOtNffcOF/c1seMCDnjckb3R9WHcG34tky+FHpNKKCW0wc/scYLwMtO+ptyGUfMW0/b/n4qRiALlaFHc9Oj7Q==}
     engines: {node: '>= 10.0.0'}
 
+  '@modelcontextprotocol/core@2.5.0':
+    resolution: {integrity: sha512-rnEcZtyZm/TLb0jmeeHpq4vRGFqUWjwx/6Jrlp3Bd41xAIDD6V27h8E+551bI6NjRIBybN74dUA5rWdKlKeD4A==}
+    engines: {node: '>=20'}
+
+  '@modelcontextprotocol/server@2.5.0':
+    resolution: {integrity: sha512-+dFfxiExDbgLF9rvHgEHbgXUwtl2aGjHNcnPZpnlakm8CSqGj6a47tOJhHAvyk2dwiwZurvtszEtmfrfn3iI5g==}
+    engines: {node: '>=20'}
+
   '@motion-effects/vue@0.1.6':
     resolution: {integrity: sha512-IAfjWVVmvI/31xjB8Wr4qix8Z4RbOs7eIgFZgrQa6dzLVQu4+9mP5Z7izPcpAZdaMyNUiYTQBs1EI9ZP3MZSeg==}
     peerDependencies:
@@ -2876,6 +2889,10 @@ packages:
 
   '@one-ini/wasm@0.2.1':
     resolution: {integrity: sha512-TUqERXGNTifZ9y2g3wPxQrw3HpHv/02DsW3D90T9x0hhonrL1ZqpSmNrU2XkoIq0fP1N6gZfVQzy2Fw1ZvGBNg==}
+
+  '@opentelemetry/api@1.9.1':
+    resolution: {integrity: sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q==}
+    engines: {node: '>=8.0.0'}
 
   '@oslojs/encoding@1.1.0':
     resolution: {integrity: sha512-70wQhgYmndg4GCPxPPxPGevRKqTIJ2Nh4OkiMWmDAVYsTQ+Ta7Sq+rPevXyXGdzr30/qZBnyOalCszoMxlyldQ==}
@@ -9489,6 +9506,9 @@ packages:
   zod@3.25.76:
     resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
 
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
+
   zwitch@2.0.4:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
 
@@ -11956,6 +11976,16 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  '@modelcontextprotocol/core@2.5.0':
+    dependencies:
+      zod: 4.6.7
+
+  '@modelcontextprotocol/server@2.5.0':
+    dependencies:
+      '@modelcontextprotocol/core': 2.5.0
+      '@opentelemetry/api': 1.9.1
+      zod: 4.6.7
+
   '@motion-effects/vue@0.1.6(@vueuse/core@11.3.0(vue@3.5.40(typescript@5.5.4)))(vue@3.5.40(typescript@5.5.4))':
     dependencies:
       '@vueuse/core': 11.3.0(vue@3.5.40(typescript@5.5.4))
@@ -11987,6 +12017,8 @@ snapshots:
       fastq: 1.20.1
 
   '@one-ini/wasm@0.2.1': {}
+
+  '@opentelemetry/api@1.9.1': {}
 
   '@oslojs/encoding@1.1.0': {}
 
@@ -13137,17 +13169,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@vitejs/plugin-vue-jsx@4.2.0(vite@5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0))(vue@3.5.40(typescript@5.5.4))':
-    dependencies:
-      '@babel/core': 7.29.7
-      '@babel/plugin-transform-typescript': 7.29.7(@babel/core@7.29.7)
-      '@rolldown/pluginutils': 1.0.1
-      '@vue/babel-plugin-jsx': 1.5.0(@babel/core@7.29.7)
-      vite: 5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
-      vue: 3.5.40(typescript@5.5.4)
-    transitivePeerDependencies:
-      - supports-color
-
   '@vitejs/plugin-vue-jsx@4.2.0(vite@6.4.3(@types/node@26.1.2)(jiti@2.7.0)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)(tsx@4.23.5)(yaml@2.9.0))(vue@3.5.40(typescript@5.5.4))':
     dependencies:
       '@babel/core': 7.29.7
@@ -13160,11 +13181,6 @@ snapshots:
       - supports-color
 
   '@vitejs/plugin-vue@5.1.0(vite@5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0))(vue@3.5.40(typescript@5.5.4))':
-    dependencies:
-      vite: 5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
-      vue: 3.5.40(typescript@5.5.4)
-
-  '@vitejs/plugin-vue@5.2.4(vite@5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0))(vue@3.5.40(typescript@5.5.4))':
     dependencies:
       vite: 5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
       vue: 3.5.40(typescript@5.5.4)
@@ -19626,7 +19642,7 @@ snapshots:
     optionalDependencies:
       vite: 5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
 
-  vitest@2.1.9(@types/node@22.20.1)(happy-dom@21.0.4(bufferutil@4.1.0)(utf-8-validate@6.0.6))(jsdom@16.7.0(bufferutil@4.1.0)(utf-8-validate@6.0.6))(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0):
+  vitest@2.1.9(@types/node@22.20.1)(happy-dom@21.0.4(bufferutil@4.1.0))(jsdom@16.7.0(bufferutil@4.1.0))(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0):
     dependencies:
       '@vitest/expect': 2.1.9
       '@vitest/mocker': 2.1.9(vite@5.4.21(@types/node@22.20.1)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0))
@@ -20269,5 +20285,7 @@ snapshots:
       zod: 3.25.76
 
   zod@3.25.76: {}
+
+  zod@4.6.7: {}
 
   zwitch@2.0.4: {}

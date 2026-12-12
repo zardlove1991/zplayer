@@ -2,6 +2,7 @@
 // 并发/超时/每主机限流/deadline（spec §7.5）。重试只认网络错误（HttpError.kind !== 'http'），
 // 4xx/5xx 永不重试——重试会掩盖真实不稳定。
 import { HttpError, parallelWithLimit } from '@zplayer/shared/cli-kit'
+import { currentAbortSignal } from '../core/deadline'
 
 export interface SchedulerOptions {
   concurrency: number
@@ -39,9 +40,11 @@ export class ProbeScheduler {
     return parallelWithLimit(items, this.concurrency, worker)
   }
 
-  /** 只认传输层失败（HttpError 且非 'http' kind）：业务异常（adapter 解析错等）不重试。 */
+  /** 只认传输层失败（HttpError 且非 'http' kind）：业务异常（adapter 解析错等）不重试。
+   *  调用级截止已触发（MCP）时不再重试——调用已判超时返回，重试只会让废弃的探测在后台空转。 */
   isRetryable(err: unknown): boolean {
     if (!(err instanceof HttpError)) return false
+    if (currentAbortSignal()?.aborted) return false
     const kind = err.kind
     return kind === 'network' || kind === 'timeout' || kind === 'cors' || kind === 'cleartext-blocked'
   }
