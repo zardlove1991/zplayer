@@ -124,7 +124,7 @@ afterEach(() => {
 
 describe('注册表', () => {
   it('三个只读工具', () => {
-    expect(TOOL_NAMES).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources'])
+    expect(TOOL_NAMES).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally'])
     expect(MAX_TIMEOUT_SECONDS).toBe(25)
   })
 })
@@ -348,5 +348,19 @@ describe('parseCliArgs', () => {
     expect(parseCliArgs(['--dns=https://x/dns-query'])).toMatchObject({ dns: 'https://x/dns-query' })
     expect(parseCliArgs(['--dns', '--help'])).toMatchObject({ dns: 'https://doh.pub/dns-query', help: true })
     expect(parseCliArgs(['--version', '--stray', 'x'])).toEqual({ help: false, version: true, unknown: ['--stray', 'x'] })
+  })
+})
+
+describe('play_locally', () => {
+  it('句柄格式非法 → isError，不启动任何进程', async () => {
+    const r = await callTool('play_locally', { handle: 'not-a-handle', ep: 0 })
+    expect(r.isError).toBe(true)
+    expect(r.text).toContain('t1s2')
+  })
+
+  it('句柄不存在（未先 search_video）→ isError 并提示先找片', async () => {
+    const r = await callTool('play_locally', { handle: 't99s99', ep: 0 })
+    expect(r.isError).toBe(true)
+    expect(r.text).toContain('search_video')
   })
 })

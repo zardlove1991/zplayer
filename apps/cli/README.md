@@ -28,6 +28,9 @@ zplayer probe --dns https://dns.google/resolve
 # 找片（片单来源：桌面端在线 → 本机缓存 → CLI 订阅；出参不含播放地址）
 zplayer search <关键词> [--limit 10] [--json|--table] [--timeout 20000]
 zplayer doctor [--json]                  # 自检 Node / fake-ip / 桌面端桥 / 片单
+zplayer play --site <源id> --id <片id> [--ep N] [--json] [--lan]   # 本机网页播放器
+# play 默认只绑定 127.0.0.1，--lan 才开放局域网；空闲约 15 分钟自动退出
+# 播放进度写回本机缓存，供「接着看」使用
 
 # 订阅管理
 zplayer source add <url> [--name N] [--kind auto|tvbox|m3u|txt]
@@ -71,6 +74,9 @@ ZPLAYER_PACK_SOURCE=<路径|URL> node scripts/inject-builtin-pack.mjs
 | `check_subscription` | 对订阅（TVBox 配置 / m3u / txt，自动识别）逐源体检，只列有问题的 | `url`、`domain`、`offset`、`limit` |
 | `search_video` | 按片名找：哪些源有、年份、更新进度、匹配分与片/源句柄；自动用桌面端在线片单 → 缓存 → CLI 订阅 | `keyword`、`year?`、`limit` |
 | `check_my_sources` | 体检已配的全部片单，不用贴地址（分页同 `check_subscription`） | `offset`、`limit` |
+| `play_locally`（非只读） | 把 `search_video` 的源句柄交给独立 `zplayer play` 子进程，返回本机选集页链接并尝试打开浏览器 | `handle`（`t1s2` 形状）、`ep` |
+
+- `play_locally` 由独立子进程承载播放页，MCP 进程退出后仍可用；只回本机 H5 选集页链接，不回媒体播放地址（媒体流由 `/stream` 代理在内部注入 UA / Referer）。
 
 - `search_video` 出参只有片名 / 年份 / 来源名与主机 / 匹配分 / 句柄 / 深链，**不含播放地址**；`listOrigin` 如实反映是在线 / 缓存 / CLI 片单，`coverage.skipped` 按原因计数（emby / drpy / 停用 / 非公网）。
 - `status`：`ok` 可用 / `degraded` 部分可用 / `fail` 不可用 / `skipped` 无法探测（原因见 `reason`，例如 drpy 引擎源需要本机网关、Emby 源需要凭据）

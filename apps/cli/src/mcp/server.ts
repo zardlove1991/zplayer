@@ -48,7 +48,7 @@ export function createMcpServer(): McpServer {
       title: tool.title,
       description: tool.description,
       inputSchema: tool.inputSchema,
-      annotations: { ...TOOL_ANNOTATIONS },
+      annotations: { ...TOOL_ANNOTATIONS, ...(tool.annotations ?? {}) },
     }, async (args: Record<string, unknown>, extra: ServerContext) => {
       let outcome: ToolOutcome
       try {

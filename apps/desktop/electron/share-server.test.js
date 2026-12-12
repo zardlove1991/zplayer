@@ -4,6 +4,7 @@
 // 依赖 electron 的模块面（ipc-fetch-service / cache-downloader）只 import 不调用，
 // 与 ipc-fetch-service.test.js 同一测试姿势。
 
+import http from 'node:http'
 import { describe, it, expect, afterAll } from 'vitest'
 import {
   isPrivateIpv4,
@@ -984,5 +985,31 @@ describe('分享生命周期管理（list/revoke/root/manifest/icon/离线横幅
     expect(titles).toContain('最早的') // 未被反复生成的内容挤掉
     expect(churn.listShares().find(s => s.id === first.id)).toBeDefined()
     churn.stop()
+  })
+})
+
+describe('createShareServer options.host', () => {
+  it('默认 0.0.0.0（桌面端行为不变），传 host 时用指定地址（CLI 本机播放 127.0.0.1）', async () => {
+    const original = http.Server.prototype.listen
+    const calledWith = []
+    http.Server.prototype.listen = function (...args) {
+      calledWith.push(args[1])
+      return original.apply(this, args)
+    }
+    try {
+      const local = createShareServer({ port: 0, host: '127.0.0.1', resolveLanAddresses: () => ['127.0.0.1'] })
+      await local.start()
+      expect(calledWith).toContain('127.0.0.1')
+      local.stop()
+
+      calledWith.length = 0
+      const lan = createShareServer({ port: 0, resolveLanAddresses: () => ['127.0.0.1'] })
+      await lan.start()
+      expect(calledWith).toContain('0.0.0.0')
+      lan.stop()
+    }
+    finally {
+      http.Server.prototype.listen = original
+    }
   })
 })

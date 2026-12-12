@@ -7,11 +7,14 @@
 //   3) 入参 URL 先过地址门禁预检（明确回「地址被拒绝」），传输层门禁兜住后续每一跳。
 // 「源挂了」是探测结论（不置 isError）；只有调用本身失败（入参非法 / 地址被拒 / 被取消）才是 error。
 import { createAdapter, crossSourceSearch, scoreVideoMatch, type CrossSearchHit, type SourceSearchOutcome } from '@zplayer/shared/cli-kit'
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { IptvSource, Site } from '@zplayer/shared/cli-kit'
 import { z } from 'zod'
 import { collectObservations } from '../core/collect-observations'
 import { CancelledError, DeadlineError, runWithDeadline } from '../core/deadline'
-import { putHandles } from '../core/handles'
+import { putHandles, resolveSourceHandle } from '../core/handles'
 import { resolveSiteList } from '../core/site-list'
 import { groupTitles } from '../core/title-groups'
 import { redactDeep, safeString } from '../core/safe-output'
@@ -57,6 +60,8 @@ export interface ToolDef {
   description: string
   inputSchema: z.ZodObject<z.ZodRawShape>
   handler: (args: any, ctx: ToolContext) => Promise<ToolOutcome>
+  /** 少数工具有副作用（play_locally 起进程 / 开浏览器），标注必须如实 */
+  annotations?: Record<string, boolean>
 }
 
 /** 定义工具：S 把 inputSchema 的输出类型绑到 handler 的入参（写错字段名在编译期就报）。 */
@@ -66,6 +71,7 @@ function tool<S extends z.ZodObject<z.ZodRawShape>>(def: {
   description: string
   inputSchema: S
   handler: (args: z.output<S>, ctx: ToolContext) => Promise<ToolOutcome>
+  annotations?: Record<string, boolean>
 }): ToolDef {
   return { ...def, handler: def.handler as ToolDef['handler'] }
 }
@@ -585,6 +591,105 @@ async function checkMySources(args: z.output<typeof mySourcesInput>, ctx: ToolCo
 }
 
 // ---------------------------------------------------------------------------
+// play_locally（本机网页播放器，Task 16）
+// ---------------------------------------------------------------------------
+
+const playLocallyInput = z.object({
+  /** search_video 返回的源句柄（t1s2 形状） */
+  handle: z.string().trim().regex(/^t\d+s\d+$/, '需要 search_video 返回的源句柄（如 t1s2）'),
+  ep: z.number().int().min(0).max(9999).default(0).describe('集号（从 0 计，默认 0）'),
+  timeoutSeconds: z.number().finite().default(20).describe(`等待播放器启动的秒数（1–${MAX_TIMEOUT_SECONDS}）`),
+})
+
+/** 找 CLI bundle：MCP 与 CLI 两个 bundle 同目录发布；源码态没有 cli.js 就明示用户。 */
+function cliBundlePath(): string | null {
+  const entry = process.argv[1]
+  if (!entry) return null
+  const candidate = join(dirname(entry), 'cli.js')
+  return existsSync(candidate) ? candidate : null
+}
+
+/** 起独立的 zplayer play 子进程（MCP 退出后播放页仍能活），从 stdout 抓分享页链接。 */
+function startPlayerProcess(
+  cliPath: string,
+  entry: { siteId: string, videoId: string, ep: number },
+  timeoutMs: number,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [
+      cliPath, 'play',
+      '--site', entry.siteId,
+      '--id', entry.videoId,
+      '--ep', String(entry.ep),
+      '--json',
+    ], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    let done = false
+    const finish = (fn: () => void) => { if (!done) { done = true; fn() } }
+    const timer = setTimeout(() => finish(() => reject(new Error('播放器启动超时'))), timeoutMs)
+    child.stdout.on('data', (chunk: Buffer) => {
+      out += chunk.toString('utf8')
+      const m = out.match(/https?:\/\/[^\s"]+\/watch\/[^\s"]+/)
+      if (m) {
+        clearTimeout(timer)
+        finish(() => resolve(m[0]))
+      }
+    })
+    let stderr = ''
+    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8').slice(0, 500) })
+    child.on('error', (err) => { clearTimeout(timer); finish(() => reject(err)) })
+    child.on('exit', (code) => {
+      clearTimeout(timer)
+      finish(() => reject(new Error(`播放器进程退出（${code}）：${stderr.slice(-200)}`)))
+    })
+    // 父进程退出不连带杀掉播放器：子进程自成进程组
+    child.unref()
+  })
+}
+
+/** 用参数数组打开浏览器，不经 shell（URL 由本机服务生成，不由模型控制）。 */
+function openBrowser(url: string): boolean {
+  const [cmd, args] = process.platform === 'win32'
+    ? ['explorer.exe', [url]]
+    : process.platform === 'darwin'
+      ? ['open', [url]]
+      : ['xdg-open', [url]]
+  try {
+    const child = spawn(cmd, args, { detached: true, stdio: 'ignore' })
+    child.on('error', () => {})
+    child.unref()
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
+async function playLocally(args: z.output<typeof playLocallyInput>, ctx: ToolContext): Promise<ToolOutcome> {
+  const source = resolveSourceHandle(args.handle)
+  if (!source?.siteId || !source.videoId) {
+    return failure('句柄无效或已过期，请先调用 search_video 拿到 t1s2 形状的源句柄', { handle: args.handle })
+  }
+  const cliPath = cliBundlePath()
+  if (!cliPath) return failure('未找到 zplayer CLI 程序（cli.js），请先安装或用 zplayer play 手动启动')
+
+  const budget = budgetMs(args.timeoutSeconds)
+  const partial = { handle: args.handle, ep: args.ep, opened: false, timedOut: true }
+  let url: string
+  try {
+    url = await runWithDeadline(budget, () => startPlayerProcess(cliPath, {
+      siteId: source.siteId!, videoId: source.videoId!, ep: args.ep,
+    }, budget), ctx)
+  }
+  catch (err) {
+    return onAbort(err, partial, `本机播放「${source.name}」第 ${args.ep + 1} 集：未启动`)
+  }
+  const opened = openBrowser(url)
+  // 回给模型的是本机分享页链接（H5 选集页），不是媒体播放地址
+  return finish({ url, opened, handle: args.handle, ep: args.ep, timedOut: false }, `本机播放器已启动：${url}${opened ? '，已尝试打开浏览器' : '，请手动打开链接'}`)
+}
+
+// ---------------------------------------------------------------------------
 // 注册表 + 调用入口
 // ---------------------------------------------------------------------------
 
@@ -643,6 +748,18 @@ export const TOOLS: ToolDef[] = [
     ].join(''),
     inputSchema: mySourcesInput,
     handler: checkMySources,
+  }),
+  tool({
+    name: 'play_locally',
+    title: '本机播放',
+    description: [
+      '把 search_video 返回的一个源句柄交给本机网页播放器（独立子进程承载，MCP 退出后播放页仍可用），返回本机选集页链接并尝试打开浏览器。',
+      '只回本机 H5 选集页链接，不回媒体播放地址；媒体流由本机 /stream 代理在内部取回。',
+      '默认只监听 127.0.0.1；需要手机同 Wi-Fi 观看时用 zplayer play --lan。',
+    ].join(''),
+    inputSchema: playLocallyInput,
+    handler: playLocally,
+    annotations: { readOnlyHint: false, idempotentHint: false },
   }),
 ]
 

@@ -163,3 +163,33 @@ export function writeDesktopSitesCache(sites: CachedSite[]): DesktopSitesCache {
   writeFileSync(desktopSitesCachePath(), `${JSON.stringify(cache, null, 2)}\n`, 'utf8')
   return cache
 }
+
+/** 本机播放进度：H5 播放页上报，供「接着看」使用；只存本机，不进 MCP 出参。 */
+export interface PlaybackProgress {
+  siteId: string
+  videoId: string
+  epIndex: number
+  position: number
+  duration: number
+  updatedAt: number
+}
+
+const playbackProgressPath = () => join(cacheDir(), 'playback-progress.json')
+
+export function readPlaybackProgress(): Record<string, PlaybackProgress> {
+  const p = playbackProgressPath()
+  if (!existsSync(p)) return {}
+  try {
+    return JSON.parse(readFileSync(p, 'utf8')) as Record<string, PlaybackProgress>
+  }
+  catch {
+    return {}
+  }
+}
+
+export function savePlaybackProgress(progress: PlaybackProgress): void {
+  const all = readPlaybackProgress()
+  all[`${progress.siteId}|${progress.videoId}`] = progress
+  mkdirSync(cacheDir(), { recursive: true })
+  writeFileSync(playbackProgressPath(), `${JSON.stringify(all, null, 2)}\n`, 'utf8')
+}

@@ -2148,6 +2148,7 @@ function buildPageHtml(share, id, token, isRemoteEntry) {
  * 创建分享服务实例。
  * @param {object} [options]
  * @param {number} [options.port] 固定端口（0 = 临时端口，测试用）；缺省扫 29050-29069 窗口
+ * @param {string} [options.host] 监听地址，默认 0.0.0.0（桌面端行为不变）；CLI 本机播放传 127.0.0.1
  * @param {(url: string, init?: object) => Promise<Response>} [options.fetchUpstream] 上游 fetch（测试注入）
  * @param {() => string[]} [options.resolveLanAddresses] 局域网地址解析（测试注入 127.0.0.1）
  * @param {(host: string) => Promise<Array<{address: string, family: number}>>} [options.resolveHostname] DNS 解析（测试注入假解析）
@@ -2161,6 +2162,7 @@ function buildPageHtml(share, id, token, isRemoteEntry) {
  */
 export function createShareServer(options = {}) {
   const fetchUpstream = options.fetchUpstream || ((url, init) => fetch(url, init))
+  const host = options.host || '0.0.0.0'
   const resolveLan = options.resolveLanAddresses || lanAddresses
   // DNS 解析可注入（测试注入假解析；真实链路用 node dns，主机名解析到保留段同样拒绝——挡 DNS rebinding）
   const resolveHostname = options.resolveHostname || (host => dns.promises.lookup(host, { all: true }))
@@ -2731,7 +2733,7 @@ export function createShareServer(options = {}) {
     return new Promise((resolve, reject) => {
       const server = http.createServer(createRequestListener())
       server.once('error', reject)
-      server.listen(port, '0.0.0.0', () => resolve(server))
+      server.listen(port, host, () => resolve(server))
     })
   }
 
@@ -2746,11 +2748,11 @@ export function createShareServer(options = {}) {
         state.server = await listenOn(options.port) // 0 = 临时端口（测试）
       }
       else {
-        // 窗口扫描经 kit 的 bindFirstFree（0.0.0.0：手机从任意网卡 IP 进得来）
+        // 窗口扫描经 kit 的 bindFirstFree（默认 0.0.0.0：手机从任意网卡 IP 进得来；CLI 本机播放传 127.0.0.1）
         const bound = await bindFirstFree({
           createServer: () => http.createServer(createRequestListener()),
           window: PORT_WINDOW,
-          host: '0.0.0.0',
+          host,
         })
         if (!bound) throw new Error(`端口窗口 ${PORT_WINDOW.start}-${PORT_WINDOW.end} 均被占用，无法启动局域网分享服务`)
         state.server = bound.server

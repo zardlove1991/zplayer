@@ -19,6 +19,7 @@ import { registerConfigCommand } from './config'
 import { registerDoctorCommand } from './doctor'
 import { registerDriveCommand } from './drive'
 import { registerPackCommand } from './pack'
+import { registerPlayCommand } from './play'
 import { registerSearchCommand } from './search'
 import { registerSourceCommand } from './source'
 import { toolVersion } from '../tool-version'
@@ -40,6 +41,7 @@ export function createProgram(io: CliIo): Command {
   registerConfigCommand(program, io)
   registerSourceCommand(program, io)
   registerSearchCommand(program, io)
+  registerPlayCommand(program, io)
   registerDoctorCommand(program, io)
   registerPackCommand(program, io)
   registerDriveCommand(program, io)
