@@ -124,7 +124,7 @@ afterEach(() => {
 
 describe('注册表', () => {
   it('三个只读工具', () => {
-    expect(TOOL_NAMES).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription'])
+    expect(TOOL_NAMES).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources'])
     expect(MAX_TIMEOUT_SECONDS).toBe(25)
   })
 })

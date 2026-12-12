@@ -102,18 +102,19 @@ describe('MCP 协议往返', () => {
     await c.mcp.close()
   })
 
-  it('tools/list：三个只读工具，入参 schema 带 url', async () => {
+  it('tools/list：五个只读工具，前三个源体检工具入参带 url', async () => {
     const c = await connect()
     await c.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '0' } })
     await c.notify('notifications/initialized')
     const list = await c.request('tools/list')
     const tools = list.result.tools
-    expect(tools.map((t: any) => t.name)).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription'])
+    expect(tools.map((t: any) => t.name)).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources'])
     for (const t of tools) {
       expect(t.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false })
       expect(t.inputSchema.type).toBe('object')
-      expect(t.inputSchema.required).toContain('url')
     }
+    for (const t of tools.slice(0, 3)) expect(t.inputSchema.required).toContain('url')
+    expect(tools[3].inputSchema.required).toContain('keyword')
     // nextOffset 是出参，不该出现在入参里
     expect(Object.keys(tools[2].inputSchema.properties)).not.toContain('nextOffset')
     await c.mcp.close()

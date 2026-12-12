@@ -126,3 +126,40 @@ export function resolveCredentials(cfg: CliConfig): ResolvedCredentials {
 export function subscriptionCachePath(url: string): string {
   return join(cacheDir(), 'subscriptions', `${createHash('sha256').update(url).digest('hex')}.json`)
 }
+
+/** 桌面端片单缓存：桌面端没开时找片仍能搜。只存站点字段，不存凭据。 */
+export interface CachedSite {
+  id: string
+  name: string
+  url: string
+  type: string
+  enabled?: boolean
+  ext?: unknown
+}
+
+export interface DesktopSitesCache {
+  fetchedAt: number
+  sites: CachedSite[]
+}
+
+const desktopSitesCachePath = () => join(cacheDir(), 'desktop-sites.json')
+
+export function readDesktopSitesCache(): DesktopSitesCache | undefined {
+  const p = desktopSitesCachePath()
+  if (!existsSync(p)) return undefined
+  try {
+    const parsed = JSON.parse(readFileSync(p, 'utf8')) as DesktopSitesCache
+    if (!parsed || typeof parsed.fetchedAt !== 'number' || !Array.isArray(parsed.sites)) return undefined
+    return parsed
+  }
+  catch {
+    return undefined
+  }
+}
+
+export function writeDesktopSitesCache(sites: CachedSite[]): DesktopSitesCache {
+  const cache: DesktopSitesCache = { fetchedAt: Date.now(), sites }
+  mkdirSync(cacheDir(), { recursive: true })
+  writeFileSync(desktopSitesCachePath(), `${JSON.stringify(cache, null, 2)}\n`, 'utf8')
+  return cache
+}

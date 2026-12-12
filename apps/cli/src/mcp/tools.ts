@@ -6,10 +6,14 @@
 //   2) 每次调用压在调用级截止内（runWithDeadline）：到点或客户端取消立即中止在途请求；
 //   3) 入参 URL 先过地址门禁预检（明确回「地址被拒绝」），传输层门禁兜住后续每一跳。
 // 「源挂了」是探测结论（不置 isError）；只有调用本身失败（入参非法 / 地址被拒 / 被取消）才是 error。
+import { createAdapter, crossSourceSearch, scoreVideoMatch, type CrossSearchHit, type SourceSearchOutcome } from '@zplayer/shared/cli-kit'
 import type { IptvSource, Site } from '@zplayer/shared/cli-kit'
 import { z } from 'zod'
 import { collectObservations } from '../core/collect-observations'
 import { CancelledError, DeadlineError, runWithDeadline } from '../core/deadline'
+import { putHandles } from '../core/handles'
+import { resolveSiteList } from '../core/site-list'
+import { groupTitles } from '../core/title-groups'
 import { redactDeep, safeString } from '../core/safe-output'
 import { checkUrl } from '../platform/host-gate'
 import type { HostCheck } from '../platform/host-gate'
@@ -380,6 +384,207 @@ function emptyCounts(): StatusCounts {
 }
 
 // ---------------------------------------------------------------------------
+// search_video（找片，Task 9）
+// ---------------------------------------------------------------------------
+
+const TITLE_PAGE_DEFAULT = 10
+const TITLE_PAGE_MAX = 30
+
+const searchVideoInput = z.object({
+  keyword: z.string().trim().min(1).max(200).describe('片名 / 关键词'),
+  year: z.string().trim().max(8).optional().describe('只保留这个年份的片（可选）'),
+  limit: z.number().int().min(1).max(TITLE_PAGE_MAX).default(TITLE_PAGE_DEFAULT).describe(`最多返回几部片（1–${TITLE_PAGE_MAX}）`),
+  timeoutSeconds: z.number().finite().default(DEFAULT_TIMEOUT_SECONDS).describe(`时间预算（秒，1–${MAX_TIMEOUT_SECONDS}，超出按上限）`),
+})
+
+/** 相对时间人话（spec §5 的 listFetchedAt），同时给毫秒值供精确客户端使用。 */
+function relativeTime(ts: number | null): string | null {
+  if (ts === null) return null
+  const diff = Math.max(0, Date.now() - ts)
+  if (diff < 60_000) return '刚刚'
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`
+  return `${Math.floor(diff / 86_400_000)} 天前`
+}
+
+async function searchVideo(args: z.output<typeof searchVideoInput>, ctx: ToolContext): Promise<ToolOutcome> {
+  const budget = budgetMs(args.timeoutSeconds)
+  const started = Date.now()
+  const remaining = () => Math.max(budget - (Date.now() - started), 250)
+  const list = await resolveSiteList({ timeoutMs: Math.min(remaining(), 8000), probeTimeoutMs: 400 })
+
+  if (!list.sites.length) {
+    return finish({
+      listOrigin: list.origin,
+      listFetchedAt: relativeTime(list.fetchedAt),
+      coverage: { sources: 0, answered: 0, timedOut: 0, skipped: list.skipped },
+      titles: [],
+      handoff: { search: `zplayer://search?q=${encodeURIComponent(args.keyword)}` },
+      timedOut: false,
+      elapsedMs: Date.now() - started,
+    }, `没有可用片单（${list.origin === 'none' ? '未配置' : '全被过滤'}）：请先在桌面端添加源，或用 zplayer source add 登记订阅`)
+  }
+
+  const byId = new Map(list.sites.map(s => [s.id, s]))
+  const getAdapter = (id: string) => {
+    const site = byId.get(id)
+    if (!site) return null
+    try { return createAdapter(site) }
+    catch { return null }
+  }
+  const partial = {
+    listOrigin: list.origin,
+    listFetchedAt: relativeTime(list.fetchedAt),
+    coverage: { sources: list.sites.length, answered: 0, timedOut: 0, skipped: list.skipped },
+    titles: [],
+    handoff: { search: `zplayer://search?q=${encodeURIComponent(args.keyword)}` },
+    timedOut: true,
+  }
+
+  let outcomes: SourceSearchOutcome[] = []
+  let hits: CrossSearchHit[]
+  try {
+    hits = await runWithDeadline(remaining(), () => crossSourceSearch(args.keyword, {
+      perSourceTimeoutMs: Math.min(remaining(), 10_000),
+      signal: ctx.signal,
+      onSummary: (s) => { outcomes = s.outcomes },
+    }, { sites: list.sites, getAdapter }), ctx)
+  }
+  catch (err) {
+    return onAbort(err, partial, `找片「${args.keyword}」：未搜完`)
+  }
+
+  if (args.year) hits = hits.filter(h => String(h.video?.year ?? '').trim() === args.year)
+  const groups = groupTitles(hits, h => scoreVideoMatch(args.keyword, h.video, args.year))
+    .slice(0, Math.min(args.limit, TITLE_PAGE_MAX))
+
+  // 句柄写表：只写定位信息，不含播放地址
+  putHandles(groups.flatMap(g => [
+    { handle: g.handle, kind: 'title' as const, name: g.name, year: g.year },
+    ...g.sources.map(s => ({
+      handle: s.handle, kind: 'source' as const, name: s.siteName,
+      siteId: s.siteId, siteName: s.siteName, videoId: s.videoId, year: g.year,
+    })),
+  ]))
+
+  const first = groups[0]?.sources[0]
+  const handoff = {
+    search: `zplayer://search?q=${encodeURIComponent(args.keyword)}`,
+    ...(first ? { open: `zplayer://open?id=${encodeURIComponent(first.videoId)}&site=${encodeURIComponent(first.siteId)}` } : {}),
+  }
+  const answered = outcomes.filter(o => o.ok).length
+  const timedOutCount = outcomes.filter(o => o.timedOut).length
+  const data = {
+    listOrigin: list.origin,
+    listFetchedAt: relativeTime(list.fetchedAt),
+    listFetchedAtMs: list.fetchedAt,
+    coverage: { sources: list.sites.length, answered, timedOut: timedOutCount, skipped: list.skipped },
+    titles: groups,
+    handoff,
+    timedOut: timedOutCount > 0,
+    elapsedMs: Date.now() - started,
+  }
+  const text = `找片「${args.keyword}」：${list.origin === 'desktop' ? '桌面端在线片单' : list.origin === 'cache' ? '本机缓存片单' : 'CLI 自配片单'}，${list.sites.length} 个源，${groups.length} 部片`
+    + (timedOutCount ? `；${timedOutCount} 个源超时（不代表源挂了，可重试或缩小范围）` : '')
+    + (first ? `；打开首条用 zplayer://open?id=…&site=…` : '；没找到，试试别名或去掉季数再搜')
+  return finish(data, text)
+}
+
+// ---------------------------------------------------------------------------
+// check_my_sources（体检已配片单，Task 9）
+// ---------------------------------------------------------------------------
+
+const mySourcesInput = z.object({
+  offset: z.number().int().min(0).default(0).describe('分页起点（第一次用 0；之后用上一次返回的 nextOffset）'),
+  limit: z.number().int().min(1).max(SUBSCRIPTION_PAGE_MAX).default(SUBSCRIPTION_PAGE_DEFAULT).describe(`本页最多探测的源数（1–${SUBSCRIPTION_PAGE_MAX}）`),
+  timeoutSeconds: z.number().finite().default(DEFAULT_TIMEOUT_SECONDS).describe(`时间预算（秒，1–${MAX_TIMEOUT_SECONDS}，超出按上限）`),
+})
+
+async function checkMySources(args: z.output<typeof mySourcesInput>, ctx: ToolContext): Promise<ToolOutcome> {
+  const budget = budgetMs(args.timeoutSeconds)
+  const started = Date.now()
+  const remaining = () => Math.max(budget - (Date.now() - started), 250)
+  const list = await resolveSiteList({ timeoutMs: Math.min(remaining(), 8000), probeTimeoutMs: 400 })
+  if (!list.sites.length) {
+    return failure(`没有可用片单（${list.origin === 'none' ? '未配置' : '全被过滤'}）`, {
+      listOrigin: list.origin, listFetchedAt: relativeTime(list.fetchedAt), total: 0, skipped: list.skipped,
+    })
+  }
+
+  const total = list.sites.length
+  const offset = Math.min(Math.max(args.offset, 0), total - 1)
+  const limit = Math.min(Math.max(args.limit, 1), SUBSCRIPTION_PAGE_MAX)
+  const page = list.sites.slice(offset, offset + limit)
+  const done = new Map<number, any>()
+  let timedOut = false
+  try {
+    await runWithDeadline(remaining(), () => collectObservations(
+      { video: page, live: [] },
+      'video',
+      {
+        depth: 1,
+        samples: 1,
+        channelSample: 3,
+        includeDisabled: false,
+        channels: false,
+        strictMobile: false,
+        timeoutMs: Math.min(remaining(), 10_000),
+        concurrency: 8,
+        retries: 0,
+      },
+      new ProbeScheduler({ concurrency: 8, retries: 0 }),
+      (src, obs) => {
+        const i = page.findIndex(s => s === src)
+        if (i >= 0) done.set(offset + i, obs)
+      },
+    ), ctx)
+  }
+  catch (err) {
+    if (err instanceof DeadlineError) timedOut = true
+    else if (err instanceof CancelledError) return cancelled()
+    else throw err
+  }
+
+  const summary = emptyCounts()
+  const issues: Array<Record<string, unknown>> = []
+  for (const i of [...done.keys()].sort((a, b) => a - b)) {
+    const src = list.sites[i]!
+    const obs = done.get(i)!
+    summary[obs.status as keyof StatusCounts]++
+    if (obs.status !== 'ok') {
+      issues.push({ name: obs.name, host: hostOf(src.url), type: obs.type ?? 'video', status: obs.status, reason: obs.reason ?? null, error: obs.error ?? null })
+    }
+  }
+  let nextOffset: number | null = null
+  if (timedOut) {
+    for (let i = offset; i < offset + page.length; i++) {
+      if (!done.has(i)) { nextOffset = i; break }
+    }
+  }
+  if (nextOffset === null && offset + page.length < total) nextOffset = offset + page.length
+
+  const shown = issues.slice(0, ISSUES_MAX)
+  const data = {
+    listOrigin: list.origin,
+    listFetchedAt: relativeTime(list.fetchedAt),
+    total,
+    offset,
+    limit: page.length,
+    probed: done.size,
+    summary,
+    issues: shown,
+    truncated: issues.length > ISSUES_MAX,
+    nextOffset,
+    timedOut,
+    elapsedMs: Date.now() - started,
+  }
+  const text = `已配片单体检：共 ${total} 个源，本页从 ${offset} 起探了 ${done.size} 个；ok ${summary.ok} / 降级 ${summary.degraded} / 失败 ${summary.fail} / 跳过 ${summary.skipped}`
+    + (timedOut ? '；时间预算用完，本页没探完' : '')
+    + (nextOffset !== null ? `；下一次用 offset=${nextOffset}` : '；已全部探完')
+  return finish(data, text)
+}
+
+// ---------------------------------------------------------------------------
 // 注册表 + 调用入口
 // ---------------------------------------------------------------------------
 
@@ -417,6 +622,27 @@ export const TOOLS: ToolDef[] = [
     ].join(''),
     inputSchema: subscriptionInput,
     handler: checkSubscription,
+  }),
+  tool({
+    name: 'search_video',
+    title: '找片',
+    description: [
+      '按片名找：哪些源有这部片、年份、更新到哪、匹配分，每部片给一个短句柄供后续工具引用。',
+      '自动用桌面端在线片单（开着桌面端时）→ 本机缓存 → CLI 自配片单；出参只回片名/年份/来源名/句柄，不含播放地址。',
+      'timedOut 只表示有源响应慢，不等于源挂了；coverage 说明搜了哪些源、跳过了哪些源。',
+    ].join(''),
+    inputSchema: searchVideoInput,
+    handler: searchVideo,
+  }),
+  tool({
+    name: 'check_my_sources',
+    title: '体检已配片单',
+    description: [
+      '对已配置的片单（桌面端 / 缓存 / CLI 自配）逐个体检，不用贴地址。源多时分页，把 nextOffset 作为下一次的 offset。',
+      '只发只读请求；跳过的源会注明原因（无凭据 / 需本机网关 / 非公网）。',
+    ].join(''),
+    inputSchema: mySourcesInput,
+    handler: checkMySources,
   }),
 ]
 

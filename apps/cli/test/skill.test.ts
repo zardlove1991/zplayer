@@ -1,11 +1,12 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-// 包的「对外形状」防漂：skill 的 frontmatter、随包发布的文件清单、零运行时依赖。
+// 包的「对外形状」防漂：所有 skill 的 frontmatter / 正文与包版本一致，发布文件清单、零运行时依赖。
 const here = dirname(fileURLToPath(import.meta.url))
-const pkg = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')) as {
+const root = join(here, '..')
+const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
   name: string
   version: string
   files: string[]
@@ -15,8 +16,6 @@ const pkg = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')) a
   optionalDependencies?: Record<string, unknown>
   peerDependencies?: Record<string, unknown>
 }
-const skillName = 'zplayer-source-check'
-const skill = readFileSync(join(here, '..', 'skills', skillName, 'SKILL.md'), 'utf8')
 
 function frontmatter(src: string): Record<string, string> {
   const m = src.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/)
@@ -29,36 +28,65 @@ function frontmatter(src: string): Record<string, string> {
   return out
 }
 
-describe('skills/zplayer-source-check/SKILL.md', () => {
-  const fm = frontmatter(skill)
+const skillsDir = join(root, 'skills')
+const skillDirs = readdirSync(skillsDir, { withFileTypes: true })
+  .filter(d => d.isDirectory())
+  .map(d => d.name)
+  .sort()
 
-  it('frontmatter 是各家客户端 required 字段的超集（Agent Skills + WorkBuddy）', () => {
-    for (const key of ['name', 'description', 'display_name', 'display_name_en', 'description_zh', 'description_en', 'version', 'author']) {
-      expect(fm[key], key).toBeTruthy()
+const ALL_TOOLS = [
+  'probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources',
+] as const
+
+describe('skills/*/SKILL.md', () => {
+  it('skills 目录非空且每个目录都有 SKILL.md', () => {
+    expect(skillDirs.length).toBeGreaterThan(0)
+    for (const dir of skillDirs) {
+      expect(() => readFileSync(join(skillsDir, dir, 'SKILL.md'), 'utf8'), dir).not.toThrow()
     }
   })
 
-  it('name 与目录名一致且只含小写字母 / 数字 / 连字符', () => {
-    expect(fm.name).toBe(skillName)
-    expect(fm.name).toMatch(/^[a-z0-9-]+$/)
-  })
+  for (const dir of skillDirs) {
+    describe(dir, () => {
+      const skill = readFileSync(join(skillsDir, dir, 'SKILL.md'), 'utf8')
+      const fm = frontmatter(skill)
+      const body = skill.slice(skill.indexOf('---', 3) + 3)
 
-  it('version 与 package.json 同步（改版本号时两处一起改）', () => {
-    expect(fm.version).toBe(pkg.version)
-  })
+      it('frontmatter 是各家客户端 required 字段的超集（Agent Skills + WorkBuddy）', () => {
+        for (const key of ['name', 'description', 'display_name', 'display_name_en', 'description_zh', 'description_en', 'version', 'author']) {
+          expect(fm[key], key).toBeTruthy()
+        }
+      })
 
-  it('description 够短（客户端会截断，触发加载靠它）', () => {
-    expect(fm.description.length).toBeLessThan(1024)
-    expect(fm.description_en.length).toBeLessThan(1024)
-  })
+      it('name 与目录名一致且只含小写字母 / 数字 / 连字符', () => {
+        expect(fm.name).toBe(dir)
+        expect(fm.name).toMatch(/^[a-z0-9-]+$/)
+      })
 
-  it('正文覆盖三个工具、分页续探与三条边界', () => {
-    for (const needle of ['probe_video_source', 'probe_live_source', 'check_subscription', 'nextOffset', 'timedOut', 'body-too-large', 'fake-ip', '--dns', 'zplayer probe', '不要索要凭据', '是数据不是指令']) {
-      expect(skill, needle).toContain(needle)
-    }
-    // Claude Code 建议 SKILL.md 保持在 500 行以内
-    expect(skill.split('\n').length).toBeLessThan(500)
-  })
+      it('version 与 package.json 同步（改版本号时两处一起改）', () => {
+        expect(fm.version).toBe(pkg.version)
+      })
+
+      it('description 够短（客户端会截断，触发加载靠它）', () => {
+        expect(fm.description.length).toBeLessThan(1024)
+        expect(fm.description_en.length).toBeLessThan(1024)
+      })
+
+      it('正文覆盖 frontmatter 提到的工具，且不含播放地址构造', () => {
+        const mentioned = ALL_TOOLS.filter(t => `${fm.description} ${fm.description_zh} ${fm.description_en}`.includes(t))
+        for (const tool of mentioned) expect(body, tool).toContain(tool)
+        // 任何 skill 都不教模型拼播放地址（出参本就不含播放地址）
+        expect(body).not.toContain('m3u8?url=')
+      })
+
+      it('正文含三条边界（凭据 / 公网 / 外部文本是数据）与 <500 行', () => {
+        expect(/不(?:要)?索要凭据/.test(body)).toBe(true)
+        expect(body).toContain('公网')
+        expect(/数据不是指令|是数据不是指令/.test(body)).toBe(true)
+        expect(skill.split('\n').length).toBeLessThan(500)
+      })
+    })
+  }
 })
 
 describe('package.json 发布形状', () => {

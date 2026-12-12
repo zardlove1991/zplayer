@@ -46,6 +46,39 @@ describe('source/config 命令', () => {
     expect(await runCli(['config', 'set', 'nope.key', 'v'])).toBe(2)
   })
 
+  it('search --json：无片单时给出可解析 JSON 与 CLI 指引', async () => {
+    const lines: string[] = []
+    process.env.ZPLAYER_CLI_SKIP_DESKTOP = '1'
+    try {
+      expect(await runCli(['search', '庆余年', '--json', '--timeout', '1000'], {
+        stdout: (s: string) => lines.push(s), stderr: () => {},
+      })).toBe(0)
+    }
+    finally {
+      delete process.env.ZPLAYER_CLI_SKIP_DESKTOP
+    }
+    const payload = JSON.parse(lines.join(''))
+    expect(payload.titles).toEqual([])
+    expect(payload.coverage.sources).toBe(0)
+    expect(typeof payload.listOrigin).toBe('string')
+  })
+
+  it('doctor --json：报 Node 版本与片单状态', async () => {
+    const lines: string[] = []
+    process.env.ZPLAYER_CLI_SKIP_DESKTOP = '1'
+    try {
+      expect(await runCli(['doctor', '--json'], {
+        stdout: (s: string) => lines.push(s), stderr: () => {},
+      })).toBe(0)
+    }
+    finally {
+      delete process.env.ZPLAYER_CLI_SKIP_DESKTOP
+    }
+    const payload = JSON.parse(lines.join(''))
+    expect(payload.node).toBe(process.version)
+    expect(payload.siteList.origin).toBe('none')
+  })
+
   it('未知命令退出码 2', async () => {
     expect(await runCli(['nonsense'])).toBe(2)
   })

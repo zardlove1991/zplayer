@@ -16,8 +16,10 @@ import { createWebdavProvider } from '../providers/webdav'
 import { buildReport, renderJson, renderTable } from '../report/schema'
 import type { ReportOptions } from '../report/schema'
 import { registerConfigCommand } from './config'
+import { registerDoctorCommand } from './doctor'
 import { registerDriveCommand } from './drive'
 import { registerPackCommand } from './pack'
+import { registerSearchCommand } from './search'
 import { registerSourceCommand } from './source'
 import { toolVersion } from '../tool-version'
 
@@ -37,6 +39,8 @@ export function createProgram(io: CliIo): Command {
   program.configureOutput({ writeOut: io.stdout, writeErr: io.stderr })
   registerConfigCommand(program, io)
   registerSourceCommand(program, io)
+  registerSearchCommand(program, io)
+  registerDoctorCommand(program, io)
   registerPackCommand(program, io)
   registerDriveCommand(program, io)
   registerProbeCommand(program, io)

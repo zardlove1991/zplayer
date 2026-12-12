@@ -2,8 +2,8 @@
 
 与 zplayer App 同一套 shared 逻辑，探测视频源、直播源、订阅当前是否可用。一个 npm 包，两个入口：
 
-- `zplayer`：命令行探针，输出可 diff 的 JSON / 表格报告，什么地址都能探（含局域网、本机）。
-- `zplayer-mcp`：标准 stdio MCP 服务，给 AI 助手用，三个只读工具，只探公网地址。
+- `zplayer`：命令行探针与找片工具，输出可 diff 的 JSON / 表格报告，什么地址都能探（含局域网、本机）。
+- `zplayer-mcp`：标准 stdio MCP 服务，给 AI 助手用，五个只读工具（源体检 + 找片），只探公网地址。
 
 ## 安装
 
@@ -24,6 +24,10 @@ zplayer probe --from subscription --deep --json
 zplayer probe --domain live --channel-sample 20
 zplayer probe --from builtin --dns                      # DoH 解析，绕过本地 DNS 污染（默认 doh.pub）
 zplayer probe --dns https://dns.google/resolve
+
+# 找片（片单来源：桌面端在线 → 本机缓存 → CLI 订阅；出参不含播放地址）
+zplayer search <关键词> [--limit 10] [--json|--table] [--timeout 20000]
+zplayer doctor [--json]                  # 自检 Node / fake-ip / 桌面端桥 / 片单
 
 # 订阅管理
 zplayer source add <url> [--name N] [--kind auto|tvbox|m3u|txt]
@@ -65,7 +69,10 @@ ZPLAYER_PACK_SOURCE=<路径|URL> node scripts/inject-builtin-pack.mjs
 | `probe_video_source` | 探测一个视频源接口：可达性、分类、搜索与详情是否自洽；`deep=true` 再验播放地址 | `url`、`type`（默认 `t1`）、`deep`、`timeoutSeconds` |
 | `probe_live_source` | 拉取并解析直播清单，再抽样探活若干频道 | `url`、`channelSample`（1–20，默认 5）、`checkChannels` |
 | `check_subscription` | 对订阅（TVBox 配置 / m3u / txt，自动识别）逐源体检，只列有问题的 | `url`、`domain`、`offset`、`limit` |
+| `search_video` | 按片名找：哪些源有、年份、更新进度、匹配分与片/源句柄；自动用桌面端在线片单 → 缓存 → CLI 订阅 | `keyword`、`year?`、`limit` |
+| `check_my_sources` | 体检已配的全部片单，不用贴地址（分页同 `check_subscription`） | `offset`、`limit` |
 
+- `search_video` 出参只有片名 / 年份 / 来源名与主机 / 匹配分 / 句柄 / 深链，**不含播放地址**；`listOrigin` 如实反映是在线 / 缓存 / CLI 片单，`coverage.skipped` 按原因计数（emby / drpy / 停用 / 非公网）。
 - `status`：`ok` 可用 / `degraded` 部分可用 / `fail` 不可用 / `skipped` 无法探测（原因见 `reason`，例如 drpy 引擎源需要本机网关、Emby 源需要凭据）
 - `timedOut=true` 表示在时间预算内没探完，不是「源挂了」。默认预算 25 秒，上限也是 25 秒（多数客户端的默认超时是 30 秒）
 - `check_subscription` 一次探一页（默认 20 个源）：返回的 `nextOffset` 不为 `null` 时，把它作为下一次的 `offset`，直到为 `null`
@@ -124,15 +131,15 @@ claude mcp add zplayer -- cmd /c npx -y -p @zplayer/cli zplayer-mcp
 
 ## Skill
 
-包里带一份 Agent Skills 格式的 `skills/zplayer-source-check/SKILL.md`：什么时候该调哪个工具、结果怎么读、遇到 fake-ip / 内网地址怎么办。把整个目录拷到客户端的 skills 目录即可生效：
+包里带三份 Agent Skills 格式的 skill（见 `skills/`）：`zplayer-source-check`（源体检）、`zplayer-find`（找片、交付深链）、`zplayer-setup`（接入与 `zplayer doctor` 自检）。什么时候该调哪个工具、结果怎么读、遇到 fake-ip / 内网地址怎么办都在里面。把整个 `skills/` 目录拷到客户端的 skills 目录即可生效：
 
 | 客户端 | 目录 |
 |---|---|
-| Claude Code | `~/.claude/skills/zplayer-source-check/`，或项目内 `.claude/skills/` |
-| WorkBuddy | `~/.workbuddy/skills/zplayer-source-check/` |
-| CC Switch | `~/.cc-switch/skills/zplayer-source-check/` |
+| Claude Code | `~/.claude/skills/`，或项目内 `.claude/skills/` |
+| WorkBuddy | `~/.workbuddy/skills/` |
+| CC Switch | `~/.cc-switch/skills/` |
 
-从安装好的包里找：`npm root -g` 下的 `@zplayer/cli/skills/zplayer-source-check/`。
+从安装好的包里找：`npm root -g` 下的 `@zplayer/cli/skills/`。
 
 ## 开发
 
