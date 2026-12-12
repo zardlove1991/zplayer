@@ -127,7 +127,7 @@ afterEach(() => {
 
 describe('注册表', () => {
   it('三个只读工具', () => {
-    expect(TOOL_NAMES).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup', 'track_title', 'check_updates', 'continue_watching'])
+    expect(TOOL_NAMES).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup', 'track_title', 'check_updates', 'continue_watching', 'open_in_app', 'create_share_link'])
     expect(MAX_TIMEOUT_SECONDS).toBe(25)
   })
 })
@@ -412,5 +412,21 @@ describe('本机播放链接出参', () => {
     expect(out.data.token).toBe('***')
     expect(out.data.note).not.toContain('secret')
     expect(out.text).not.toContain('0123456789abcdef')
+  })
+})
+
+describe('桌面端助手工具', () => {
+  it('桌面端未在线时 open_in_app / create_share_link 给出明确指引，不抛错', async () => {
+    const opened = await callTool('open_in_app', { domain: 'video', id: 'v1' })
+    expect(opened.isError).toBe(true)
+    expect(opened.text).toContain('桌面端')
+    const shared = await callTool('create_share_link', { domain: 'video', id: 'v1' })
+    expect(shared.isError).toBe(true)
+    expect(shared.text).toContain('桌面端')
+  })
+
+  it('非法 domain 入参被 zod 拒绝', async () => {
+    const r = await callTool('open_in_app', { domain: 'unknown', id: 'v1' })
+    expect(r.isError).toBe(true)
   })
 })

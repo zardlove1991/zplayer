@@ -14,6 +14,7 @@ import net from 'node:net'
 export const LOCAL_SERVICE_PORTS = Object.freeze({
   pan: { start: 28888, end: 28909 }, // pansou 子进程（网盘搜索）
   drpy: { start: 28910, end: 28929 }, // drpy 本地引擎网关（in-process）
+  assistantBridge: { start: 28930, end: 28949 }, // MCP 桌面助手接口（127.0.0.1 + token）
   localMedia: { start: 29010, end: 29029 }, // 本地媒体文件服务（in-process）
   webdav: { start: 29030, end: 29049 }, // WebDAV 流代理（in-process）
   share: { start: 29050, end: 29069 }, // 局域网扫码分享（in-process，绑 0.0.0.0）

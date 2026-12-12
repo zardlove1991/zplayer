@@ -28,6 +28,8 @@ zplayer probe --dns https://dns.google/resolve
 # 找片（片单来源：桌面端在线 → 本机缓存 → CLI 订阅；出参不含播放地址）
 zplayer search <关键词> [--limit 10] [--json|--table] [--timeout 20000]
 zplayer doctor [--json]                  # 自检 Node / fake-ip / 桌面端桥 / 片单
+zplayer assistant status                 # 桌面助手接口：在线状态 / 是否配对
+zplayer assistant revoke                 # 撤销本机 token，下次重新弹窗配对
 zplayer play --site <源id> --id <片id> [--ep N] [--json] [--lan]   # 本机网页播放器
 # play 默认只绑定 127.0.0.1，--lan 才开放局域网；空闲约 15 分钟自动退出
 # 播放进度写回本机缓存，供「接着看」使用
@@ -81,6 +83,10 @@ ZPLAYER_PACK_SOURCE=<路径|URL> node scripts/inject-builtin-pack.mjs
 | `track_title`（非只读、唯一写入） | 把片加入追更清单，只在用户明确要求时调用 | `handle`（`t1s2` 形状）、`name?` |
 | `check_updates` | 对追更清单逐个体检比对集数 | — |
 | `continue_watching` | 读取本机播放器写回的进度，列出未看完的片 | — |
+| `open_in_app`（非只读） | 桌面端在线时在 App 里打开（覆盖 drpy / Emby / 音乐登录态），需先配对 | `domain`、`id`、`siteId?`、`ep?` |
+| `create_share_link`（非只读） | 让桌面端生成四类内容的分享链接，需先配对 | `domain`、`id`、`siteId?` |
+
+- 桌面助手接口只绑 `127.0.0.1:28930–28949`，除 `/health` 与配对外全部 token 门控。首次调用由桌面弹确认框同意后下发 token，本机存 `assistant-token.json`（POSIX 0600），可 `zplayer assistant revoke` 撤销。
 
 - `play_locally` 由独立子进程承载播放页，MCP 进程退出后仍可用；只回本机 H5 选集页链接，不回媒体播放地址（媒体流由 `/stream` 代理在内部注入 UA / Referer）。
 

@@ -2,7 +2,7 @@
 // 配置与缓存根。测试经 ZPLAYER_CLI_CONFIG_DIR / ZPLAYER_CLI_CACHE_DIR 重定向，
 // 绝不触碰真实用户目录。凭据优先级（spec §10.2）：env > 配置文件。
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, chmodSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, chmodSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -240,4 +240,34 @@ export function removeWatchlist(siteId: string, videoId: string): boolean {
   if (next.length === list.length) return false
   writeFileSync(watchlistPath(), `${JSON.stringify(next, null, 2)}\n`, 'utf8')
   return true
+}
+
+/** 助手接口 token：只存本机，POSIX 下 0600；撤销即删文件。 */
+const assistantTokenPath = () => join(configDir(), 'assistant-token.json')
+
+export function readAssistantToken(): string | null {
+  const p = assistantTokenPath()
+  if (!existsSync(p)) return null
+  try {
+    const parsed = JSON.parse(readFileSync(p, 'utf8')) as { token?: string }
+    return typeof parsed.token === 'string' && parsed.token ? parsed.token : null
+  }
+  catch {
+    return null
+  }
+}
+
+export function saveAssistantToken(token: string): void {
+  mkdirSync(configDir(), { recursive: true })
+  const p = assistantTokenPath()
+  writeFileSync(p, `${JSON.stringify({ token }, null, 2)}\n`, 'utf8')
+  if (process.platform !== 'win32') {
+    try { chmodSync(p, 0o600) }
+    catch { /* 权限失败不阻塞配对 */ }
+  }
+}
+
+export function clearAssistantToken(): void {
+  const p = assistantTokenPath()
+  if (existsSync(p)) rmSync(p, { force: true })
 }

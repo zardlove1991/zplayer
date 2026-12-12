@@ -15,6 +15,7 @@ import { createSubscriptionProvider } from '../providers/subscription'
 import { createWebdavProvider } from '../providers/webdav'
 import { buildReport, renderJson, renderTable } from '../report/schema'
 import type { ReportOptions } from '../report/schema'
+import { registerAssistantCommand } from './assistant'
 import { registerConfigCommand } from './config'
 import { registerDoctorCommand } from './doctor'
 import { registerDriveCommand } from './drive'
@@ -39,6 +40,7 @@ export function createProgram(io: CliIo): Command {
   program.name('zplayer').description('zplayer 源探针 CLI').version(toolVersion()).exitOverride()
   program.configureOutput({ writeOut: io.stdout, writeErr: io.stderr })
   registerConfigCommand(program, io)
+  registerAssistantCommand(program, io)
   registerSourceCommand(program, io)
   registerSearchCommand(program, io)
   registerPlayCommand(program, io)

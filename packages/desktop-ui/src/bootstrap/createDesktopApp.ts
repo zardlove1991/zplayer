@@ -35,6 +35,7 @@ import { buildStreamProxyUrl } from '@/platform/media-bridge'
 import { matchHeaderPolicy } from '@/platform/host-policy.js'
 import { useCardTilt } from '@motion-effects/vue/engines'
 import { openVideoCardShare } from '@/composables/useSharePoster'
+import { installAssistantApi } from '../assistant/commands'
 import EpisodeCacheButton from '@/components/detail/EpisodeCacheButton.vue'
 import CacheAllButton from '@/components/detail/CacheAllButton.vue'
 import HomeHeroCarousel from '../components/home/HomeHeroCarousel.vue'
@@ -213,6 +214,8 @@ setRouter(router)
 // 注入 window.uni：组合 uni-shim（nav/ui/storage），让 shared/video + desktop views/ 调用 uni.xxx 走 shim
 window.uni = createUniGlobal()
 
+// MCP 桌面助手接口的渲染层能力面（main.js 经 executeJavaScript 调用）
+installAssistantApi()
 app.mount('#app')
 
 // Z宝联动：把音乐播放状态广播给宠物窗口（pet.html 读 'music-state' 切肚皮均衡器 +

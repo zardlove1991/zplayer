@@ -25,6 +25,8 @@ Windows 多数客户端要写成 `"command": "cmd", "args": ["/c", "npx", "-y", 
 
 看不到 `probe_video_source` / `search_video` 等工具时，先确认配置写对、已重启，再走下面的自检。
 
+桌面端在线时，MCP 首次调用 `open_in_app` / `create_share_link` 会弹确认框请求配对；同意后 token 存在本机配置目录，可用 `zplayer assistant status` 查看、`zplayer assistant revoke` 撤销。配对后桌面端搜索能覆盖 drpy、Emby 与音乐登录态等 CLI 做不到的源。
+
 ## 自检
 
 让用户在本机跑 `zplayer doctor`（或 `zplayer doctor --json` 给可解析输出）。它报四项：

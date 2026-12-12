@@ -20,6 +20,7 @@ import { catchupProgram, channelGuide, findChannels, hasChannel } from '../core/
 import { resolveSiteList } from '../core/site-list'
 import { groupTitles } from '../core/title-groups'
 import { redactDeep, safeString } from '../core/safe-output'
+import { connectAssistant } from '../platform/assistant-client'
 import { checkUrl } from '../platform/host-gate'
 import type { HostCheck } from '../platform/host-gate'
 import { probeLiveSource } from '../probe/live'
@@ -872,6 +873,64 @@ async function continueWatchingTool(_args: z.output<typeof continueWatchingInput
 }
 
 // ---------------------------------------------------------------------------
+// 桌面端助手接口（第 4 步）：open_in_app / create_share_link / assistant 历史
+// ---------------------------------------------------------------------------
+
+const domainInput = z.enum(['video', 'live', 'music', 'novel', 'comic'])
+
+const openInAppInput = z.object({
+  domain: domainInput.describe('内容类型'),
+  id: z.string().trim().min(1).max(300).describe('片 / 书 / 台 id'),
+  siteId: z.string().trim().max(200).optional().describe('源 id（可选）'),
+  ep: z.number().int().min(0).max(9999).optional().describe('集号（从 0 计）'),
+})
+
+const shareLinkInput = z.object({
+  domain: domainInput,
+  id: z.string().trim().min(1).max(300),
+  siteId: z.string().trim().max(200).optional(),
+})
+
+/** 助手接口分享链接含本机/局域网 token，必须原样交付（同 play_locally 专用出口）。 */
+function finishAssistantLink(result: Record<string, unknown>, url: string): ToolOutcome {
+  return finishWithLocalLink(result, '分享链接已生成，见 data.url', url)
+}
+
+async function openInAppTool(args: z.output<typeof openInAppInput>, _ctx: ToolContext): Promise<ToolOutcome> {
+  const session = await connectAssistant()
+  if (!session) return failure('桌面端助手未就绪或未配对；请打开桌面端并在设置里允许 MCP 接入')
+  try {
+    const res = await session.request('POST', '/open', args)
+    if (res.status >= 400 || res.json?.ok === false) {
+      return failure(res.json?.error || '桌面端打开失败', { domain: args.domain })
+    }
+    return finish({ opened: true, domain: args.domain, id: args.id }, `已在桌面端打开${args.domain}：${args.id}`)
+  }
+  catch (err) {
+    return failure(`助手请求失败：${err instanceof Error ? err.message : String(err)}`, { domain: args.domain })
+  }
+}
+
+async function createShareLinkTool(args: z.output<typeof shareLinkInput>, _ctx: ToolContext): Promise<ToolOutcome> {
+  const session = await connectAssistant()
+  if (!session) return failure('桌面端助手未就绪或未配对；请在桌面端设置里允许 MCP 接入')
+  try {
+    const res = await session.request('POST', '/share', args)
+    const url = res.json?.url
+    if (res.status >= 400 || typeof url !== 'string') {
+      return failure(res.json?.error || '桌面端未生成分享链接', { domain: args.domain })
+    }
+    let parsed: URL
+    try { parsed = new URL(url) } catch { return failure('桌面端返回了非法链接') }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return failure('桌面端返回了非 http(s) 链接')
+    return finishAssistantLink({ domain: args.domain, shareId: res.json?.shareId ?? null }, url)
+  }
+  catch (err) {
+    return failure(`助手请求失败：${err instanceof Error ? err.message : String(err)}`, { domain: args.domain })
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 注册表 + 调用入口
 // ---------------------------------------------------------------------------
 
@@ -985,6 +1044,22 @@ export const TOOLS: ToolDef[] = [
     description: '读取本机网页播放器写回的播放进度，列出未看完的片与集数。',
     inputSchema: continueWatchingInput,
     handler: continueWatchingTool,
+  }),
+  tool({
+    name: 'open_in_app',
+    title: '在桌面端打开',
+    description: '桌面端在线时把内容交给 App 打开（覆盖 drpy / Emby / 音乐登录态等 CLI 做不到的源）。需要先在桌面端配对。',
+    inputSchema: openInAppInput,
+    handler: openInAppTool,
+    annotations: { readOnlyHint: false, idempotentHint: false },
+  }),
+  tool({
+    name: 'create_share_link',
+    title: '生成分享链接',
+    description: '让桌面端生成局域网分享链接（视频 / 音乐 / 小说 / 漫画），返回带 token 的本机链接供用户点击。需要先配对。',
+    inputSchema: shareLinkInput,
+    handler: createShareLinkTool,
+    annotations: { readOnlyHint: false, idempotentHint: false },
   }),
 ]
 

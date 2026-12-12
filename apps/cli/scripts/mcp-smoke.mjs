@@ -15,7 +15,7 @@ const scriptDir = dirname(fileURLToPath(import.meta.url))
 const target = resolve(process.argv[2] ?? resolve(scriptDir, '..', 'dist', 'mcp.js'))
 const pkgVersion = JSON.parse(readFileSync(resolve(scriptDir, '..', 'package.json'), 'utf8')).version
 const PROTOCOL = '2025-11-25'
-const TOOL_NAMES = ['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup', 'track_title', 'check_updates', 'continue_watching']
+const TOOL_NAMES = ['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup', 'track_title', 'check_updates', 'continue_watching', 'open_in_app', 'create_share_link']
 
 let failures = 0
 function check(ok, label, detail) {
@@ -128,7 +128,7 @@ try {
   const list = await session.request('tools/list')
   check(JSON.stringify(list.result?.tools?.map(t => t.name)) === JSON.stringify(TOOL_NAMES), `tools/list：恰好 ${TOOL_NAMES.length} 个工具`, list.result?.tools?.map(t => t.name))
   check(list.result?.tools?.every(t => t.annotations?.destructiveHint === false)
-    && list.result?.tools?.every((t, i) => t.annotations?.readOnlyHint === ![5, 9].includes(i)), 'tools/list：play_locally 与 track_title 非只读，其余只读，全部非破坏')
+    && list.result?.tools?.every((t, i) => t.annotations?.readOnlyHint === ![5, 9, 12, 13].includes(i)), 'tools/list：play_locally 与 track_title 非只读，其余只读，全部非破坏')
 
   const t0 = Date.now()
   const video = await session.request('tools/call', { name: 'probe_video_source', arguments: { url: `http://127.0.0.1:${port}/vod` } })

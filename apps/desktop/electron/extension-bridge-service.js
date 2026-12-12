@@ -168,6 +168,11 @@ async function handleCollectionRequest(req, res, send) {
     const host = req.headers.host || ''
     if (!HOSTNAME_RE.test(host)) return send(403, { ok: false, error: 'forbidden host' })
     const cors = corsHeadersFor(req)
+    // 收紧 text/plain 简单请求：恶意网页可用它绕过预检直接打到写面（响应不可读但副作用生效）。
+    // 合法插件固定发 application/json（desktop-sync.ts），按 Content-Type 拦不影响一键同步。
+    if (!/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) {
+      return send(415, { ok: false, error: '仅接受 application/json' }, cors)
+    }
     if (!collectionHandler) return send(503, { ok: false, error: '合并分发器未就绪' }, cors)
     let body = ''
     for await (const chunk of req) body += chunk
@@ -291,6 +296,10 @@ async function handlePlayRequest(req, res, send) {
     const host = req.headers.host || ''
     if (!HOSTNAME_RE.test(host)) return send(403, { ok: false, error: 'forbidden host' })
     const cors = corsHeadersFor(req)
+    // 同 /api/collection：text/plain 简单请求不触发预检，必须按 Content-Type 拦在副作用之前
+    if (!/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) {
+      return send(415, { ok: false, error: '仅接受 application/json' }, cors)
+    }
     if (!playHandler) return send(503, { ok: false, error: '播放分发器未就绪' }, cors)
     let body = ''
     for await (const chunk of req) body += chunk

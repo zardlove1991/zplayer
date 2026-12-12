@@ -46,6 +46,7 @@ import { registerClipboardWatchService, startMagnetClipboardWatch } from './clip
 import { registerPetBridgeService } from './pet-bridge-service.js'
 import { ensureExtBridgeService, stopExtBridgeService, setExtBridgeSites, setExtBridgeSitesProvider, setExtBridgePlayHandler, setExtBridgeCollectionHandler, getExtBridgeStatus } from './extension-bridge-service.js'
 import { initDohService } from './doh-service.js'
+import { ensureAssistantBridge, stopAssistantBridge, setAssistantHandlers, setAssistantPairHandler } from './assistant-bridge-service.js'
 
 // DoH 解析（dns 污染网络下采集站被换到拦截 IP）：Chromium 开关必须 app ready 前 append，
 // undici dispatcher 也是启动期装配（配置只读一次，改动重启生效）——放在模块顶层。
@@ -909,6 +910,37 @@ ipcMain.handle('zplayer:ext-bridge:status', () => getExtBridgeStatus())
 // 按需拉取器（推送缓存的双保险）：同步请求到达时若要新鲜数据，经 executeJavaScript
 // 调主窗口 window.__zpSitesProvider 现场取（pet-bridge 同惯例）。getter 延迟解引用 mainWindow。
 setExtBridgeSitesProvider(() => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null))
+
+// MCP 桌面助手接口（第 4 步）：只绑 127.0.0.1，配对弹窗 + 渲染层能力注入。
+// 渲染层经 installAssistantApi() 挂 window.__zpAssistantApi，这里用 executeJavaScript 调，
+// 不新增 legacy 事件通道（平台类型注释明确禁止新功能加进去）。
+setAssistantPairHandler(async () => {
+  const result = await dialog.showMessageBox(mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined, {
+    type: 'question',
+    buttons: ['允许', '拒绝'],
+    defaultId: 0,
+    title: 'zplayer MCP 接入',
+    message: '允许 AI 助手接入桌面端？',
+    detail: '允许后 AI 可读取你的片单、在桌面端打开内容并生成分享链接。可随时在 zplayer assistant revoke 撤销。',
+  })
+  return result.response === 0
+})
+function assistantRenderer(expr, timeoutMs = 8000) {
+  const wc = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null
+  if (!wc) return Promise.reject(new Error('桌面端主窗口未就绪'))
+  return Promise.race([
+    wc.executeJavaScript(`window.__zpAssistantApi ? (${expr}) : null`, true),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('渲染层助手超时')), timeoutMs)),
+  ])
+}
+setAssistantHandlers({
+  sources: () => assistantRenderer('window.__zpAssistantApi.sources()'),
+  search: (domain, keyword) => assistantRenderer(`window.__zpAssistantApi.search(${JSON.stringify(domain)}, ${JSON.stringify(keyword)})`),
+  open: (payload) => assistantRenderer(`window.__zpAssistantApi.open(${JSON.stringify(payload)})`),
+  share: (payload) => assistantRenderer(`window.__zpAssistantApi.share(${JSON.stringify(payload)})`),
+  history: () => assistantRenderer('window.__zpAssistantApi.history()'),
+})
+app.whenReady().then(() => ensureAssistantBridge()).catch(err => console.warn('[assistant] 启动失败：', err))
 // 深链播放分发器：插件「桌面端接力」HTTP 直连（POST /api/play）→ 主框 webContents.send
 // ——与 zplayer://handleDeepLink 同口径（http/https 校验在桥服务侧已做），无浏览器原生确认框
 setExtBridgePlayHandler((url, name) => {
@@ -1935,6 +1967,7 @@ ipcMain.handle('zplayer:webdav-media:remove', (_e, accId) => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll()
+  stopAssistantBridge() // MCP 桌面助手接口（token 随服务关闭失效）
   stopPanService() // 内置网盘搜索服务（pansou 子进程）随应用退出
   stopDrpyGateway() // drpy 本地网关（引擎沙箱会话池）随应用退出
   stopLocalMediaService() // 本地媒体流服务（白名单随服务关闭清空）

@@ -172,6 +172,34 @@ describe('真服务路由（ensure 拉起 + 真 HTTP 往返）', () => {
     setExtBridgeCollectionHandler(null)
   })
 
+  it('POST /api/play 与 /api/collection：text/plain 简单请求 415，分发器零调用', async () => {
+    const playCalls = []
+    const collectionCalls = []
+    setExtBridgePlayHandler(async (...args) => { playCalls.push(args); return { ok: true } })
+    setExtBridgeCollectionHandler(async (...args) => { collectionCalls.push(args); return { ok: true } })
+    try {
+      // 恶意网页用 text/plain POST（不触发预检），body 仍是合法 JSON——旧实现会 JSON.parse 并触发副作用
+      const play = await fetch(`${base}/api/play`, {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain' },
+        body: JSON.stringify({ url: 'https://cdn.example.com/evil.m3u8' }),
+      })
+      expect(play.status).toBe(415)
+      const collection = await fetch(`${base}/api/collection`, {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain' },
+        body: JSON.stringify({ favorites: [{ action: 'add', item: { id: 'x', siteId: 's', name: 'x', addedAt: 1 } }] }),
+      })
+      expect(collection.status).toBe(415)
+      expect(playCalls).toHaveLength(0)
+      expect(collectionCalls).toHaveLength(0)
+    }
+    finally {
+      setExtBridgePlayHandler(null)
+      setExtBridgeCollectionHandler(null)
+    }
+  })
+
   it('GET /api/continue-watch：按需拉 provider，字段清洗只吐接力所需', async () => {
     setExtBridgeSitesProvider(() => ({
       executeJavaScript: async () => JSON.stringify([
