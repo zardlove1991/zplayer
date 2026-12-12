@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseCliArgs } from '../src/mcp/args'
-import { callTool, MAX_PARALLEL_CALLS, MAX_TIMEOUT_SECONDS, TOOL_NAMES } from '../src/mcp/tools'
+import { callTool, finishWithLocalLink, MAX_PARALLEL_CALLS, MAX_TIMEOUT_SECONDS, TOOL_NAMES } from '../src/mcp/tools'
 import { classifyAddress, installHostGate, type IpVerdict } from '../src/platform/host-gate'
 import { installNodePlatformHttp, setMaxBodyBytes } from '../src/platform/node-fetch-client'
 
@@ -397,5 +397,20 @@ describe('追更与接着看', () => {
     const r = await callTool('check_updates', {})
     expect(r.isError).toBeUndefined()
     expect(r.text).toContain('track_title')
+  })
+})
+
+describe('本机播放链接出参', () => {
+  it('finishWithLocalLink 保留环回链接的 token，其它字段照常脱敏', () => {
+    const url = 'http://127.0.0.1:29055/watch/abc?token=0123456789abcdef0123456789abcdef'
+    const out = finishWithLocalLink(
+      { url, name: '测试片', token: 'should-be-masked', note: 'https://up.test/x?sign=secret' },
+      `打开 ${url}`,
+      url,
+    )
+    expect(out.data.url).toBe(url)
+    expect(out.data.token).toBe('***')
+    expect(out.data.note).not.toContain('secret')
+    expect(out.text).not.toContain('0123456789abcdef')
   })
 })

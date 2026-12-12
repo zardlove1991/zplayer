@@ -86,6 +86,16 @@ function finish(data: Record<string, unknown>, text: string): ToolOutcome {
   return { data: redactDeep(data), text: safeString(text, 1000) }
 }
 
+/**
+ * 本机播放链接的专用出参出口：token 是 share-server 发给用户点击的本机能力凭证，
+ * 不是上游凭据——地址由本机子进程生成，并被 startPlayerProcess 校验为 127.0.0.1 的 /watch 页。
+ * 只对这个明确点名的字段绕过查询串抹除，其余字段仍走完整 redactDeep。
+ */
+export function finishWithLocalLink(data: Record<string, unknown>, text: string, url: string): ToolOutcome {
+  const out = finish(data, text)
+  return { ...out, data: { ...out.data, url } }
+}
+
 function failure(message: string, data: Record<string, unknown> = {}): ToolOutcome {
   const text = safeString(message, 500)
   return { isError: true, data: redactDeep({ ...data, message: text }), text }
@@ -631,8 +641,14 @@ function startPlayerProcess(
     const timer = setTimeout(() => finish(() => reject(new Error('播放器启动超时'))), timeoutMs)
     child.stdout.on('data', (chunk: Buffer) => {
       out += chunk.toString('utf8')
-      const m = out.match(/https?:\/\/[^\s"]+\/watch\/[^\s"]+/)
+      const m = out.match(/http:\/\/127\.0\.0\.1:\d+\/watch\/[^\s"]+/)
       if (m) {
+        // 防御：只接受本机 share-server 生成的 /watch 页，绝不放行子进程可能吐出的外部 URL
+        try {
+          const parsed = new URL(m[0])
+          if (parsed.hostname !== '127.0.0.1' || !parsed.pathname.startsWith('/watch/')) return
+        }
+        catch { return }
         clearTimeout(timer)
         finish(() => resolve(m[0]))
       }
@@ -687,8 +703,13 @@ async function playLocally(args: z.output<typeof playLocallyInput>, ctx: ToolCon
     return onAbort(err, partial, `本机播放「${source.name}」第 ${args.ep + 1} 集：未启动`)
   }
   const opened = openBrowser(url)
-  // 回给模型的是本机分享页链接（H5 选集页），不是媒体播放地址
-  return finish({ url, opened, handle: args.handle, ep: args.ep, timedOut: false }, `本机播放器已启动：${url}${opened ? '，已尝试打开浏览器' : '，请手动打开链接'}`)
+  // 回给模型的是本机分享页链接（H5 选集页），不是媒体播放地址。
+  // token 必须原样保留在链接里，否则用户点开会被 share-server 拒绝，所以走专用出口。
+  return finishWithLocalLink(
+    { url, opened, handle: args.handle, ep: args.ep, timedOut: false },
+    `本机播放器已启动，链接见 data.url${opened ? '，已尝试打开浏览器' : '，请手动打开链接'}`,
+    url,
+  )
 }
 
 // ---------------------------------------------------------------------------
