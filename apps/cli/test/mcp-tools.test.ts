@@ -103,10 +103,13 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as any).port}`
   cacheDir = mkdtempSync(join(tmpdir(), 'zp-mcp-tools-'))
   process.env.ZPLAYER_CLI_CACHE_DIR = cacheDir
+  // track_title 写 configDir，测试必须重定向，绝不碰真实用户目录
+  process.env.ZPLAYER_CLI_CONFIG_DIR = cacheDir
 })
 
 afterAll(async () => {
   delete process.env.ZPLAYER_CLI_CACHE_DIR
+  delete process.env.ZPLAYER_CLI_CONFIG_DIR
   rmSync(cacheDir, { recursive: true, force: true })
   server.closeAllConnections?.()
   await new Promise<void>(r => server.close(() => r()))
@@ -124,7 +127,7 @@ afterEach(() => {
 
 describe('注册表', () => {
   it('三个只读工具', () => {
-    expect(TOOL_NAMES).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup'])
+    expect(TOOL_NAMES).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup', 'track_title', 'check_updates', 'continue_watching'])
     expect(MAX_TIMEOUT_SECONDS).toBe(25)
   })
 })
@@ -374,5 +377,25 @@ describe('直播工具', () => {
   it('channel_guide / catchup：句柄未注册 → isError 并提示先 find_channel', async () => {
     expect((await callTool('channel_guide', { channel: 'c9999' })).text).toContain('find_channel')
     expect((await callTool('catchup', { channel: 'c9999', program: '新闻' })).text).toContain('find_channel')
+  })
+})
+
+describe('追更与接着看', () => {
+  it('track_title：句柄无效 → isError，不写入', async () => {
+    const r = await callTool('track_title', { handle: 't99s99' })
+    expect(r.isError).toBe(true)
+    expect(r.text).toContain('search_video')
+  })
+
+  it('继续观看：无进度时返回空清单，不是错误', async () => {
+    const r = await callTool('continue_watching', {})
+    expect(r.isError).toBeUndefined()
+    expect((r.data.entries as unknown[]).length).toBe(0)
+  })
+
+  it('check_updates：清单为空时提示用 track_title，不是错误', async () => {
+    const r = await callTool('check_updates', {})
+    expect(r.isError).toBeUndefined()
+    expect(r.text).toContain('track_title')
   })
 })

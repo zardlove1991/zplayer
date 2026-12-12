@@ -14,6 +14,7 @@ import type { IptvSource, Site } from '@zplayer/shared/cli-kit'
 import { z } from 'zod'
 import { collectObservations } from '../core/collect-observations'
 import { CancelledError, DeadlineError, runWithDeadline } from '../core/deadline'
+import { readPlaybackProgress, readWatchlist, upsertWatchlist } from '../config/store'
 import { putHandles, resolveSourceHandle } from '../core/handles'
 import { catchupProgram, channelGuide, findChannels, hasChannel } from '../core/live-find'
 import { resolveSiteList } from '../core/site-list'
@@ -762,6 +763,94 @@ async function catchupTool(args: z.output<typeof catchupInput>, ctx: ToolContext
 }
 
 // ---------------------------------------------------------------------------
+// 追更与接着看（第 5 步）：track_title 是唯一带写入性质的工具
+// ---------------------------------------------------------------------------
+
+const trackTitleInput = z.object({
+  /** search_video 返回的源句柄（t1s2），定位到片 + 源 */
+  handle: z.string().trim().regex(/^t\d+s\d+$/, '需要 search_video 返回的源句柄（如 t1s2）'),
+  name: z.string().trim().min(1).max(200).optional().describe('片名（可选，默认用句柄关联的源名）'),
+})
+
+const checkUpdatesInput = z.object({
+  timeoutSeconds: z.number().finite().default(DEFAULT_TIMEOUT_SECONDS).describe(`时间预算（秒，1–${MAX_TIMEOUT_SECONDS}）`),
+})
+
+const continueWatchingInput = z.object({})
+
+async function trackTitleTool(args: z.output<typeof trackTitleInput>, ctx: ToolContext): Promise<ToolOutcome> {
+  const source = resolveSourceHandle(args.handle)
+  if (!source?.siteId || !source.videoId) {
+    return failure('句柄无效或已过期，请先调用 search_video', { handle: args.handle })
+  }
+  const entry = upsertWatchlist({
+    siteId: source.siteId!,
+    videoId: source.videoId!,
+    name: args.name ?? source.name,
+    lastEpisodes: 0,
+  })
+  return finish({
+    tracked: true,
+    siteId: entry.siteId,
+    videoId: entry.videoId,
+    name: entry.name,
+  }, `已加入追更：${entry.name}（后续用 check_updates 查更新）`)
+}
+
+async function checkUpdatesTool(args: z.output<typeof checkUpdatesInput>, ctx: ToolContext): Promise<ToolOutcome> {
+  const budget = budgetMs(args.timeoutSeconds)
+  const tracked = readWatchlist()
+  if (!tracked.length) return finish({ updates: [], total: 0 }, '追更清单为空；用 track_title 添加，且只在用户明确要求时添加')
+  const list = await resolveSiteList({ timeoutMs: Math.min(budget, 8000) })
+  const byId = new Map(list.sites.map(s => [s.id, s]))
+  const updates: Array<Record<string, unknown>> = []
+  try {
+    await runWithDeadline(budget, async () => {
+      for (const entry of tracked) {
+        const site = byId.get(entry.siteId)
+        if (!site) continue
+        try {
+          const adapter = createAdapter(site)
+          const detail = await adapter.getVideoDetail?.(entry.videoId)
+          const episodes = Math.max(...(detail?.playUrls ?? []).map(u => u.length), 0)
+          if (episodes > entry.lastEpisodes) {
+            updates.push({ name: entry.name, siteId: entry.siteId, videoId: entry.videoId, episodes, previous: entry.lastEpisodes })
+            upsertWatchlist({ ...entry, lastEpisodes: episodes })
+          }
+        }
+        catch { /* 单个源失败不影响其它条目 */ }
+      }
+    }, ctx)
+  }
+  catch (err) {
+    return onAbort(err, { updates, total: tracked.length, timedOut: true }, `追更检查：未查完（已查 ${updates.length} 条）`)
+  }
+  return finish({ updates, total: tracked.length, timedOut: false }, updates.length
+    ? `${updates.length} 部有更新：${updates.slice(0, 5).map(u => `${u.name}（${u.episodes} 集）`).join('；')}`
+    : `追更 ${tracked.length} 部，暂无更新`)
+}
+
+async function continueWatchingTool(_args: z.output<typeof continueWatchingInput>, _ctx: ToolContext): Promise<ToolOutcome> {
+  const progress = readPlaybackProgress()
+  const names = new Map(readWatchlist().map(e => [`${e.siteId}|${e.videoId}`, e.name]))
+  const entries = Object.values(progress)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, 30)
+    .map(p => ({
+      siteId: p.siteId,
+      videoId: p.videoId,
+      name: names.get(`${p.siteId}|${p.videoId}`) ?? '',
+      ep: p.epIndex,
+      position: p.position,
+      duration: p.duration,
+      updatedAt: p.updatedAt,
+    }))
+  return finish({ entries, total: entries.length }, entries.length
+    ? `${entries.length} 条未看完的进度，最近一条第 ${entries[0].ep + 1} 集 ${Math.round(entries[0].position)}s`
+    : '没有本机播放进度；用 play_locally 播放后会自动记录')
+}
+
+// ---------------------------------------------------------------------------
 // 注册表 + 调用入口
 // ---------------------------------------------------------------------------
 
@@ -853,6 +942,28 @@ export const TOOLS: ToolDef[] = [
     description: '回看某频道已播节目。只有直播源声明了 catchup 模板时才有效；没有模板如实返回不支持。',
     inputSchema: catchupInput,
     handler: catchupTool,
+  }),
+  tool({
+    name: 'track_title',
+    title: '加入追更',
+    description: '把 search_video 的源句柄加入追更清单。唯一带写入性质的工具——只在用户明确要求时调用。',
+    inputSchema: trackTitleInput,
+    handler: trackTitleTool,
+    annotations: { readOnlyHint: false, idempotentHint: true },
+  }),
+  tool({
+    name: 'check_updates',
+    title: '检查追更',
+    description: '对追更清单逐个取详情，比对集数，列出有更新的片。',
+    inputSchema: checkUpdatesInput,
+    handler: checkUpdatesTool,
+  }),
+  tool({
+    name: 'continue_watching',
+    title: '接着看',
+    description: '读取本机网页播放器写回的播放进度，列出未看完的片与集数。',
+    inputSchema: continueWatchingInput,
+    handler: continueWatchingTool,
   }),
 ]
 

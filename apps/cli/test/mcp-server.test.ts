@@ -108,13 +108,15 @@ describe('MCP 协议往返', () => {
     await c.notify('notifications/initialized')
     const list = await c.request('tools/list')
     const tools = list.result.tools
-    expect(tools.map((t: any) => t.name)).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup'])
+    expect(tools.map((t: any) => t.name)).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup', 'track_title', 'check_updates', 'continue_watching'])
     for (const t of tools) {
       expect(t.annotations).toMatchObject({ destructiveHint: false })
       expect(t.inputSchema.type).toBe('object')
     }
-    for (const t of tools.slice(0, 5)) expect(t.annotations.readOnlyHint).toBe(true)
-    expect(tools[5].annotations.readOnlyHint).toBe(false)
+    for (const t of tools) {
+      if ([5, 9].includes(tools.indexOf(t))) expect(t.annotations.readOnlyHint).toBe(false)
+      else expect(t.annotations.readOnlyHint).toBe(true)
+    }
     for (const t of tools.slice(0, 3)) expect(t.inputSchema.required).toContain('url')
     expect(tools[3].inputSchema.required).toContain('keyword')
     // nextOffset 是出参，不该出现在入参里

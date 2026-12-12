@@ -78,6 +78,9 @@ ZPLAYER_PACK_SOURCE=<路径|URL> node scripts/inject-builtin-pack.mjs
 | `find_channel` | 在已登记的直播清单里按名找台并探活前几条线路 | `name` |
 | `channel_guide` | 查某频道前后 6 小时节目单（XMLTV / DIYP，支持 `.xml.gz`） | `channel`（`c1` 形状）、`when?` |
 | `catchup` | 回看已播节目，仅对声明 catchup 模板的源有效 | `channel`、`program`、`when?` |
+| `track_title`（非只读、唯一写入） | 把片加入追更清单，只在用户明确要求时调用 | `handle`（`t1s2` 形状）、`name?` |
+| `check_updates` | 对追更清单逐个体检比对集数 | — |
+| `continue_watching` | 读取本机播放器写回的进度，列出未看完的片 | — |
 
 - `play_locally` 由独立子进程承载播放页，MCP 进程退出后仍可用；只回本机 H5 选集页链接，不回媒体播放地址（媒体流由 `/stream` 代理在内部注入 UA / Referer）。
 
@@ -140,7 +143,7 @@ claude mcp add zplayer -- cmd /c npx -y -p @zplayer/cli zplayer-mcp
 
 ## Skill
 
-包里带四份 Agent Skills 格式的 skill（见 `skills/`）：`zplayer-source-check`（源体检）、`zplayer-find`（找片、交付深链）、`zplayer-setup`（接入与 `zplayer doctor` 自检）、`zplayer-live`（找台、节目单、回看）。什么时候该调哪个工具、结果怎么读、遇到 fake-ip / 内网地址怎么办都在里面。把整个 `skills/` 目录拷到客户端的 skills 目录即可生效：
+包里带五份 Agent Skills 格式的 skill（见 `skills/`）：`zplayer-source-check`（源体检）、`zplayer-find`（找片、交付深链）、`zplayer-setup`（接入与 `zplayer doctor` 自检）、`zplayer-live`（找台、节目单、回看）、`zplayer-watchlist`（接着看与追更）。什么时候该调哪个工具、结果怎么读、遇到 fake-ip / 内网地址怎么办都在里面。把整个 `skills/` 目录拷到客户端的 skills 目录即可生效：
 
 | 客户端 | 目录 |
 |---|---|

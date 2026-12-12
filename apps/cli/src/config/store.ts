@@ -193,3 +193,51 @@ export function savePlaybackProgress(progress: PlaybackProgress): void {
   mkdirSync(cacheDir(), { recursive: true })
   writeFileSync(playbackProgressPath(), `${JSON.stringify(all, null, 2)}\n`, 'utf8')
 }
+
+/** 追更清单（MCP 唯一写入面 track_title 的目标）：只存定位与上次集数，不存播放地址。 */
+export interface WatchlistEntry {
+  siteId: string
+  videoId: string
+  name: string
+  lastEpisodes: number
+  addedAt: number
+  updatedAt: number
+}
+
+const watchlistPath = () => join(configDir(), 'watchlist.json')
+
+export function readWatchlist(): WatchlistEntry[] {
+  const p = watchlistPath()
+  if (!existsSync(p)) return []
+  try {
+    const parsed = JSON.parse(readFileSync(p, 'utf8'))
+    return Array.isArray(parsed) ? parsed as WatchlistEntry[] : []
+  }
+  catch {
+    return []
+  }
+}
+
+export function upsertWatchlist(entry: Omit<WatchlistEntry, 'addedAt' | 'updatedAt'>): WatchlistEntry {
+  const list = readWatchlist()
+  const existing = list.find(e => e.siteId === entry.siteId && e.videoId === entry.videoId)
+  if (existing) {
+    existing.name = entry.name
+    existing.updatedAt = Date.now()
+    writeFileSync(watchlistPath(), `${JSON.stringify(list, null, 2)}\n`, 'utf8')
+    return existing
+  }
+  const created: WatchlistEntry = { ...entry, addedAt: Date.now(), updatedAt: Date.now() }
+  list.push(created)
+  mkdirSync(configDir(), { recursive: true })
+  writeFileSync(watchlistPath(), `${JSON.stringify(list, null, 2)}\n`, 'utf8')
+  return created
+}
+
+export function removeWatchlist(siteId: string, videoId: string): boolean {
+  const list = readWatchlist()
+  const next = list.filter(e => !(e.siteId === siteId && e.videoId === videoId))
+  if (next.length === list.length) return false
+  writeFileSync(watchlistPath(), `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+  return true
+}
