@@ -372,7 +372,7 @@ function handleRequest(req, res) {
     if (req.method !== 'GET') return send(405, { ok: false, error: 'GET only' })
     const pathname = new URL(req.url || '/', 'http://127.0.0.1').pathname
     if (pathname === '/health') {
-      return send(200, { ok: true, service: SERVICE_ID, sites: cachedSites.length }, cors)
+      return send(200, { ok: true, service: SERVICE_ID, shell: 'electron', sites: cachedSites.length }, cors)
     }
     send(404, { ok: false, error: 'not found' }, cors)
   }

@@ -313,15 +313,20 @@ onMounted(async () => {
     if (hidden) pauseAll()
   })
 
-  // 深链协议: zplayer://search?q=xxx / zplayer://play?url=xxx / zplayer://open?id=xxx
+  // 详情页路由是 /detail/:id 路径参数形制——path:/detail+query 落 catch-all 回首页
+  //（P5.1 补验 B5b 双壳同病实证，name+params 现场验证命中）
+  const openDetail = (payload: { id: string, site?: string, ep?: string, flag?: string }) => {
+    const query: Record<string, string> = {}
+    if (payload.site) query.site = payload.site
+    if (payload.ep) query.ep = payload.ep
+    if (payload.flag) query.flag = payload.flag
+    router.push({ name: 'Detail', params: { id: payload.id }, query })
+  }
+  // 深链协议: zplayer://search?q=xxx / zplayer://play?url=xxx / zplayer://open?id=xxx[&site=&ep=&flag=]
   if (getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.multiWindow) getDesktopPlatform().legacy.on('deep-link:search', (payload: { keyword: string }) => {
     router.push({ path: '/search', query: { q: payload.keyword } })
   })
-  if (getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.multiWindow) getDesktopPlatform().legacy.on('deep-link:open', (payload: { id: string }) => {
-    // 详情页路由是 /detail/:id 路径参数形制——path:/detail+query 落 catch-all 回首页
-    //（P5.1 补验 B5b 双壳同病实证，name+params 现场验证命中）
-    router.push({ name: 'Detail', params: { id: payload.id } })
-  })
+  if (getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.multiWindow) getDesktopPlatform().legacy.on('deep-link:open', openDetail)
   // deep-link:play(2026-09 审计 3.2 时渲染层无消费者,外部唤起只开窗不播;后补)
   const playDeepLink = (payload: { url: string, name?: string }) => {
     // url 已在主进程限 http/https;直链单集播放(带媒体扩展名的直链可无站点直接播)
@@ -360,13 +365,12 @@ onMounted(async () => {
   // P5.1 审核 B5：Tauri take 回全动作 {action,...}，按形状分发（Electron take 只回
   // play {url,name} 无 action 字段——url 分支保持 Electron 兼容）。
   try {
-    const deep = await getDesktopPlatform().legacy.invoke('zplayer:deep-link:take') as { action?: string, url?: string, name?: string, keyword?: string, id?: string } | null | undefined
+    const deep = await getDesktopPlatform().legacy.invoke('zplayer:deep-link:take') as { action?: string, url?: string, name?: string, keyword?: string, id?: string, site?: string, ep?: string, flag?: string } | null | undefined
     if (deep?.action === 'search' && deep.keyword) {
       router.push({ path: '/search', query: { q: deep.keyword } })
     }
     else if (deep?.action === 'open' && deep.id) {
-      // 同 deep-link:open 监听：/detail/:id 路径参数形制（P5.1 补验 B5b 实证）
-      router.push({ name: 'Detail', params: { id: deep.id } })
+      openDetail({ id: deep.id, site: deep.site, ep: deep.ep, flag: deep.flag })
     }
     else if (deep?.url) {
       playDeepLink({ url: deep.url, name: deep.name })

@@ -929,18 +929,31 @@ setExtBridgeCollectionHandler((payload) => {
   return { ok: true }
 })
 
-// 冷启动深链拉取：渲染层就绪后主动取走暂存的 zplayer:// URL（只认 play 动作 + http(s) 校验
-// 与 handleDeepLink 同口径），主进程不做任何时机投递。
+// 冷启动深链拉取：渲染层就绪后主动取走暂存的 zplayer:// URL（三个动作，play 的 http(s) 校验
+// 与 handleDeepLink 同口径），主进程不做任何时机投递。返回 {action,...} 全动作形状，渲染层
+// App.vue 按 action 分发（与 Tauri 壳同形状）。
 ipcMain.handle('zplayer:deep-link:take', () => {
   const raw = pendingDeepLinkUrl
   pendingDeepLinkUrl = null
   if (!raw) return null
   try {
     const parsed = new URL(raw)
-    if (parsed.hostname.toLowerCase() !== 'play') return null
-    const url = parsed.searchParams.get('url')
-    if (!url || !/^https?:\/\//i.test(url)) return null
-    return { url, name: parsed.searchParams.get('name') || '' }
+    const action = parsed.hostname.toLowerCase()
+    const params = parsed.searchParams
+    if (action === DEEP_LINK_ACTIONS.play) {
+      const url = params.get('url')
+      if (!url || !/^https?:\/\//i.test(url)) return null
+      return { action, url, name: params.get('name') || '' }
+    }
+    if (action === DEEP_LINK_ACTIONS.search) {
+      const keyword = params.get('q')
+      return keyword ? { action, keyword } : null
+    }
+    if (action === DEEP_LINK_ACTIONS.open) {
+      const id = params.get('id')
+      return id ? { action, id, ...pickDetailParams(params) } : null
+    }
+    return null
   }
   catch {
     return null
@@ -1750,6 +1763,16 @@ ipcMain.handle('tv-pairing:status', () => getTvPairingServerInfo())
 // did-finish-load 时序下不可靠：子资源让 isLoading 长期 true / once 挂载竞态，2026-10-25 实测）。
 let pendingDeepLinkUrl = process.argv.find(a => a.startsWith('zplayer://')) || null
 
+/** 详情页深链的三个可选参数（Detail.vue 读 ?site= / ?ep= / ?flag=），空值不带 */
+function pickDetailParams(params) {
+  const out = {}
+  for (const key of ['site', 'ep', 'flag']) {
+    const value = params.get(key)
+    if (value) out[key] = value
+  }
+  return out
+}
+
 function handleDeepLink(deepUrl) {
   try {
     const u = new URL(deepUrl)
@@ -1769,7 +1792,7 @@ function handleDeepLink(deepUrl) {
         if (q) win.webContents.send('deep-link:search', { keyword: q })
       } else if (action === DEEP_LINK_ACTIONS.open) {
         const id = params.get('id')
-        if (id) win.webContents.send('deep-link:open', { id })
+        if (id) win.webContents.send('deep-link:open', { id, ...pickDetailParams(params) })
       }
     })
   } catch (err) {

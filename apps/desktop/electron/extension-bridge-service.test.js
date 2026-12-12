@@ -57,6 +57,7 @@ describe('真服务路由（ensure 拉起 + 真 HTTP 往返）', () => {
     const body = await res.json()
     expect(body.ok).toBe(true)
     expect(body.service).toBe('zplayer-ext-bridge')
+    expect(body.shell).toBe('electron')
     expect(body.sites).toBe(4)
     // 刻意无 CORS 头：普通网页跨源读不到（插件 SW 是 host_permissions 豁免的唯一消费方）
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
