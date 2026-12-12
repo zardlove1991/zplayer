@@ -9,6 +9,8 @@ const required = [
   'BILI_HEADERS', 'signedGet',
   'createAdapter', 'fullCmsCapabilities',
   'isSearchRelevant', 'filterRelevantResults', 'resolveMediaFromPlayPage',
+  'crossSourceSearch', 'CROSS_SEARCH_MAX_TOTAL', 'scoreVideoMatch', 'rankSearchHits',
+  'normalizeTitle', 'tmdbNormName', 'cleanTmdbKeyword',
   'fetchTvboxConfig', 'TvboxFetchError', 'parseTvboxConfig', 'mapSiteToSite', 'mapLivesToSources',
   'detectIptvFormat', 'parseM3uSource', 'parseTxtSource',
   'isM3u8Url', 'isM3u8Body', 'isErrorContentType', 'isPlaceholderUrl',

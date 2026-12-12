@@ -10,6 +10,9 @@
 //   4. 多轮结果按 (id, mediaType) 去重，标题/年份/类型/评分加权取最优
 
 import { http, proxyUrl } from '../core'
+import { cleanTmdbKeyword, tmdbNormName } from './utils/tmdb-keyword'
+// 关键词清洗/归一化已拆到 utils/tmdb-keyword（cli-kit 可纯净引用）；导出面保持不变。
+export { cleanTmdbKeyword, tmdbNormName } from './utils/tmdb-keyword'
 
 const API_BASE = 'https://api.themoviedb.org/3'
 const IMG_BASE = 'https://image.tmdb.org/t/p'
@@ -210,13 +213,6 @@ export function tmdbMediaTypeOf(type?: string | null): 'movie' | 'tv' | null {
   return null
 }
 
-/** 归一化人名/片名：去括号、去空格和常见分隔符、小写。 */
-export function tmdbNormName(raw: string): string {
-  return raw
-    .replace(/[（(].*?[)）]/g, '')
-    .replace(/[\s·.:：\-—_/\\]/g, '')
-    .toLowerCase()
-}
 
 /** 生成人名的归一化候选：全名（去括号）+ 每个括号内内容（如 "John Doe (约翰·多伊)" 的 "约翰·多伊"）。 */
 function tmdbNameVariants(raw: string): string[] {
@@ -260,48 +256,6 @@ export function matchTmdbCast(localNames: string[], cast: TmdbCastMember[]): Tmd
   if (hit.length)
     return hit
   return cast.slice(0, 12)
-}
-
-/** CMS 片名常见噪声（全集/更新至X集/高清/国语等），搜索 TMDB 前剔除。 */
-const TMDB_KEYWORD_NOISE = new RegExp(
-  [
-    '第\\s*(?:\\d+|[一二三四五六七八九十百零两]+)\\s*[季期部]',
-    '第\\s*(?:\\d+|[一二三四五六七八九十百零两]+)\\s*集',
-    '[全完]\\s*\\d+\\s*集',
-    '\\d+\\s*集\\s*全',
-    '更新\\s*(?:至|到|中)\\s*\\d+\\s*集',
-    '全集',
-    '完结',
-    '高清',
-    '超清',
-    '蓝光',
-    '抢先版',
-    '抢先看',
-    'TC版',
-    'TS版',
-    'HD版',
-    '国语',
-    '粤语',
-    '中字',
-    '中英双字',
-    '双语',
-    '无字',
-    '内嵌中字',
-    '\\b4K\\b',
-    '\\b1080P?\\b',
-    '\\b720P?\\b',
-    '\\bHD\\b',
-    '\\bBD\\b',
-  ].join('|'),
-  'gi',
-)
-
-/** 清理 CMS 片名噪声，返回可用于 TMDB 搜索的关键词。 */
-export function cleanTmdbKeyword(raw: string): string {
-  return (raw || '')
-    .replace(TMDB_KEYWORD_NOISE, '')
-    .replace(/\s+/g, ' ')
-    .trim()
 }
 
 function isCjk(s: string): boolean {
