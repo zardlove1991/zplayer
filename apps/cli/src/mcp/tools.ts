@@ -15,6 +15,7 @@ import { z } from 'zod'
 import { collectObservations } from '../core/collect-observations'
 import { CancelledError, DeadlineError, runWithDeadline } from '../core/deadline'
 import { putHandles, resolveSourceHandle } from '../core/handles'
+import { catchupProgram, channelGuide, findChannels, hasChannel } from '../core/live-find'
 import { resolveSiteList } from '../core/site-list'
 import { groupTitles } from '../core/title-groups'
 import { redactDeep, safeString } from '../core/safe-output'
@@ -690,6 +691,77 @@ async function playLocally(args: z.output<typeof playLocallyInput>, ctx: ToolCon
 }
 
 // ---------------------------------------------------------------------------
+// 直播：find_channel / channel_guide / catchup（第 3 步）
+// ---------------------------------------------------------------------------
+
+const findChannelInput = z.object({
+  name: z.string().trim().min(1).max(100).describe('频道名（支持部分匹配，如 CCTV1 / 湖南卫视）'),
+  timeoutSeconds: z.number().finite().default(DEFAULT_TIMEOUT_SECONDS).describe(`时间预算（秒，1–${MAX_TIMEOUT_SECONDS}）`),
+})
+
+const channelGuideInput = z.object({
+  channel: z.string().trim().regex(/^c\d+$/, '需要 find_channel 返回的频道句柄（如 c1）'),
+  when: z.number().int().optional().describe('查询时刻的毫秒时间戳（缺省当前时间）'),
+  timeoutSeconds: z.number().finite().default(DEFAULT_TIMEOUT_SECONDS).describe(`时间预算（秒，1–${MAX_TIMEOUT_SECONDS}）`),
+})
+
+const catchupInput = z.object({
+  channel: z.string().trim().regex(/^c\d+$/, '需要 find_channel 返回的频道句柄（如 c1）'),
+  program: z.string().trim().min(1).max(200).describe('节目名（支持部分匹配）'),
+  when: z.number().int().optional().describe('节目所在时刻的毫秒时间戳（缺省当前时间）'),
+  timeoutSeconds: z.number().finite().default(DEFAULT_TIMEOUT_SECONDS).describe(`时间预算（秒，1–${MAX_TIMEOUT_SECONDS}）`),
+})
+
+async function findChannelTool(args: z.output<typeof findChannelInput>, ctx: ToolContext): Promise<ToolOutcome> {
+  const budget = budgetMs(args.timeoutSeconds)
+  const started = Date.now()
+  try {
+    const result = await runWithDeadline(budget, () => findChannels(args.name), ctx)
+    return finish({
+      channels: result.channels,
+      totalSources: result.totalSources,
+      timedOut: false,
+      elapsedMs: Date.now() - started,
+    }, `找台「${args.name}」：${result.channels.length} 个匹配频道（来自 ${result.totalSources} 个直播源）`)
+  }
+  catch (err) {
+    return onAbort(err, { channels: [], totalSources: 0, timedOut: true }, `找台「${args.name}」：未搜完`)
+  }
+}
+
+async function channelGuideTool(args: z.output<typeof channelGuideInput>, ctx: ToolContext): Promise<ToolOutcome> {
+  const budget = budgetMs(args.timeoutSeconds)
+  try {
+    const result = await runWithDeadline(budget, () => channelGuide(args.channel, args.when ?? Date.now()), ctx)
+    if (!result) return failure('频道句柄无效或已过期，请先调用 find_channel', { channel: args.channel })
+    return finish({
+      channel: result.channel,
+      programs: result.programs,
+      timedOut: false,
+    }, `${result.channel}：前后 6 小时 ${result.programs.length} 个节目`)
+  }
+  catch (err) {
+    return onAbort(err, { channel: args.channel, programs: [], timedOut: true }, `节目单 ${args.channel}：未取到`)
+  }
+}
+
+async function catchupTool(args: z.output<typeof catchupInput>, ctx: ToolContext): Promise<ToolOutcome> {
+  if (!hasChannel(args.channel)) return failure('频道句柄无效或已过期，请先调用 find_channel', { channel: args.channel })
+  const budget = budgetMs(args.timeoutSeconds)
+  try {
+    const result = await runWithDeadline(budget, () => catchupProgram(args.channel, args.program, args.when ?? Date.now()), ctx)
+    if (!result) return failure('该频道不支持回看，或未找到对应节目（只有源声明了 catchup 模板才能回看）', { channel: args.channel })
+    return finish({
+      ...result,
+      timedOut: false,
+    }, `${result.title}：可用 zplayer://play?url=… 回看（仅声明回看模板的源有效）`)
+  }
+  catch (err) {
+    return onAbort(err, { channel: args.channel, timedOut: true }, `回看 ${args.channel}：未取到`)
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 注册表 + 调用入口
 // ---------------------------------------------------------------------------
 
@@ -760,6 +832,27 @@ export const TOOLS: ToolDef[] = [
     inputSchema: playLocallyInput,
     handler: playLocally,
     annotations: { readOnlyHint: false, idempotentHint: false },
+  }),
+  tool({
+    name: 'find_channel',
+    title: '找台',
+    description: '在已登记的直播清单里按名称找频道，对前几条线路探活，返回频道句柄与交付深链。',
+    inputSchema: findChannelInput,
+    handler: findChannelTool,
+  }),
+  tool({
+    name: 'channel_guide',
+    title: '节目单',
+    description: '查某频道当前与前后 6 小时的节目单（XMLTV / DIYP，支持 .xml.gz）。频道句柄来自 find_channel。',
+    inputSchema: channelGuideInput,
+    handler: channelGuideTool,
+  }),
+  tool({
+    name: 'catchup',
+    title: '回看',
+    description: '回看某频道已播节目。只有直播源声明了 catchup 模板时才有效；没有模板如实返回不支持。',
+    inputSchema: catchupInput,
+    handler: catchupTool,
   }),
 ]
 

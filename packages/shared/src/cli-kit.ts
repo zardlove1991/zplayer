@@ -24,6 +24,16 @@ export * from './tvbox/parse'
 export * from './tvbox/client'
 export * from './live/iptvParser'
 export * from './live/types'
+export * from './live/catchup'
+// xmltvParser 与 iptvParser 有两个同名符号（parseXmltv / parseXmltvTime），不能用 export *。
+// 显式具名导出：稳健版 XMLTV 解析（支持 .xml.gz 与任意属性顺序）另起别名，保留旧名不破坏消费方。
+export {
+  decodeEpgText,
+  parseEpg,
+  parseEpgChannelNames,
+  parseXmltv as parseEpgXmltv,
+} from './live/xmltvParser'
+export type { EpgPayload } from './live/xmltvParser'
 // channel-probe 的纯函数判定层（CLI live 探活复用同一实现，防与批次 F 判定漂移；
 // 该文件零 import 全自包含，编排器 probeOne/probeMany 不外泄——CLI 单级入口判定够用）
 export { isM3u8Url, isM3u8Body, isErrorContentType, isPlaceholderUrl } from './live/channel-probe'

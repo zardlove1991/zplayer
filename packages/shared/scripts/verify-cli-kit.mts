@@ -13,6 +13,7 @@ const required = [
   'normalizeTitle', 'tmdbNormName', 'cleanTmdbKeyword',
   'fetchTvboxConfig', 'TvboxFetchError', 'parseTvboxConfig', 'mapSiteToSite', 'mapLivesToSources',
   'detectIptvFormat', 'parseM3uSource', 'parseTxtSource',
+  'decodeEpgText', 'parseEpg', 'parseEpgXmltv', 'renderCatchupUrl',
   'isM3u8Url', 'isM3u8Body', 'isErrorContentType', 'isPlaceholderUrl',
   'decryptRemoteContent', 'isSyncStale',
 ] as const

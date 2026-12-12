@@ -124,7 +124,7 @@ afterEach(() => {
 
 describe('注册表', () => {
   it('三个只读工具', () => {
-    expect(TOOL_NAMES).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally'])
+    expect(TOOL_NAMES).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup'])
     expect(MAX_TIMEOUT_SECONDS).toBe(25)
   })
 })
@@ -362,5 +362,17 @@ describe('play_locally', () => {
     const r = await callTool('play_locally', { handle: 't99s99', ep: 0 })
     expect(r.isError).toBe(true)
     expect(r.text).toContain('search_video')
+  })
+})
+
+describe('直播工具', () => {
+  it('channel_guide / catchup：句柄格式非法 → isError', async () => {
+    expect((await callTool('channel_guide', { channel: 'bad' })).isError).toBe(true)
+    expect((await callTool('catchup', { channel: 'c0', program: '新闻' })).isError).toBe(true)
+  })
+
+  it('channel_guide / catchup：句柄未注册 → isError 并提示先 find_channel', async () => {
+    expect((await callTool('channel_guide', { channel: 'c9999' })).text).toContain('find_channel')
+    expect((await callTool('catchup', { channel: 'c9999', program: '新闻' })).text).toContain('find_channel')
   })
 })
