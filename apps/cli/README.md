@@ -39,6 +39,11 @@ zplayer source add <url> [--name N] [--kind auto|tvbox|m3u|txt]
 zplayer source list
 zplayer source remove <idOrUrl>
 
+# 小说书源规则（规则可能含 Cookie，落盘 0600；不会上传）
+zplayer novel source import <json文件或http(s)URL>
+zplayer novel source list
+zplayer novel source remove <origin>
+
 # 配置（WebDAV 供应方的连接信息）
 zplayer config path
 zplayer config show
@@ -86,8 +91,10 @@ ZPLAYER_PACK_SOURCE=<路径|URL> node scripts/inject-builtin-pack.mjs
 | `open_in_app`（非只读） | 桌面端在线时在 App 里打开（覆盖 drpy / Emby / 音乐登录态），需先配对 | `domain`、`id`、`siteId?`、`ep?` |
 | `create_share_link`（非只读） | 让桌面端生成四类内容的分享链接，需先配对 | `domain`、`id`、`siteId?` |
 | `search_music` | 按歌名 / 歌手名跨平台找歌（CLI 兜底，桌面端没开也能用） | `keyword`、`platforms?`、`limit` |
+| `search_reading` | 按书名 / 作者名在本机导入的规则书源里找小说（`domain: 'novel'`；漫画第 8 步支持中） | `domain`、`keyword`、`limit` |
 
 - `search_music` 只回歌名 / 歌手 / 专辑 / 平台等元数据，**不含播放地址与歌词**；内置七平台（网易 / 酷我 / 酷狗 / QQ / 咪咕 / B站 / 千千），不需要配置。
+- `search_reading` 只回书名 / 作者 / 来源 / 书 id / 连载状态 / 最新章节，**不含阅读地址与正文**；先用 `zplayer novel source import <json文件或url>` 导入书源规则（落盘 `novel-rules.json`，POSIX 0600，出参永不回规则全文与 Cookie）。
 
 - 桌面助手接口只绑 `127.0.0.1:28930–28949`，除 `/health` 与配对外全部 token 门控。首次调用由桌面弹确认框同意后下发 token，本机存 `assistant-token.json`（POSIX 0600），可 `zplayer assistant revoke` 撤销。
 

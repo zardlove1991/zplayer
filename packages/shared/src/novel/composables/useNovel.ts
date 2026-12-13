@@ -10,7 +10,16 @@
  */
 import { getAllNovelAdapters, getNovelAdapter, getSearchableNovelAdapters } from '../adapters/factory'
 import { novelMergeKey, normalizeNovelKey } from '../adapters/match'
-import { cleanText } from '../adapters/utils'
+// 合并逻辑与标题清洗已下沉到纯内核（第 7 步）：App 在此 import 并 re-export，行为不变，
+// CLI 纯 Node 从 cli-kit 直接用同一份实现，不复制口径。
+import {
+  mergeSourceBooks,
+  finalizeMergedResults,
+  stripTitleCategoryTags,
+  type MergedSearchResult,
+} from '../adapters/cli-search'
+export { mergeSourceBooks, finalizeMergedResults, stripTitleCategoryTags, sanitizeLatestChapterText } from '../adapters/cli-search'
+export type { MergedSearchResult } from '../adapters/cli-search'
 import type { INovelAdapter, NovelBook, NovelChapter, NovelSearchResult } from '../adapters/types'
 import type { ChapterPage } from '../adapters/types'
 import { useNovelSourceStore } from '../stores/novel-source'
@@ -107,28 +116,6 @@ export function probeAuthorWorks(name: string): AuthorWorksProbe {
     if (oldest !== undefined) _authorWorksMemo.delete(oldest)
   }
   return probe
-}
-
-// ─── merged search result (for aggregated cross-site search) ────────
-
-export interface MergedSearchResult {
-  /** Composite key for v-for: `${title}::${author}` */
-  key: string
-  title: string
-  author: string
-  description?: string
-  coverUrl?: string
-  latestChapter?: string
-  /** 连载状态原文（合并时取首个非空源的结果） */
-  status?: string
-  /** The site key of the preferred (first) result */
-  preferredSite: string
-  /** The first (preferred) search result */
-  primary: NovelSearchResult
-  /** All results across sites for this title+author */
-  sources: NovelSearchResult[]
-  /** Number of sites that have this book */
-  sourceCount: number
 }
 
 // ─── lookupBook types（小说换源兜底） ─────────────────────
@@ -258,85 +245,6 @@ export interface AggregatedSearchSnapshot {
 export interface AggregatedSearchOptions {
   /** 每个源落定后回调当前合并快照（渐进上屏用）；不传则与一次性返回行为完全一致 */
   onSourceDone?: (snapshot: AggregatedSearchSnapshot) => void
-}
-
-/**
- * 标题前置分类标签剥离：'[玄幻]斗罗大陆' / '【玄幻】斗罗大陆' → '斗罗大陆'（可连续多段）。
- * 源站把分类写进书名会破坏跨源合并（同一本 《神澜奇域无双珠》 因 [玄幻]/[盲鱼] 前缀分裂成两卡）
- * 并污染展示。全剥光时回退原标题（防纯标签型标题变空串）。
- */
-export function stripTitleCategoryTags(title: string): string {
-  const raw = (title || '').trim()
-  let t = raw
-  while (/^[\[【][^\]】]*[\]】]/.test(t)) t = t.replace(/^[\[【][^\]】]*[\]】]\s*/, '').trim()
-  return t || raw
-}
-
-/** 最新章文案清洗：剥离源站解析残留的 HTML 属性垃圾（实测形态 'target= _blank尾声'）。 */
-export function sanitizeLatestChapterText(text: string): string {
-  return cleanText((text || '').replace(/target\s*=\s*["']?_blank["']?/gi, ''))
-}
-
-/** 单源书籍合并进共享 Map（按 title+author 合并组原地去重补字段） */
-function mergeSourceBooks(mergedMap: Map<string, MergedSearchResult>, site: string, books: NovelSearchResult[]): void {
-  for (const book of books) {
-    // 标题剥分类前缀后再参与合并键 —— 前缀不同的同书跨源聚成一组，展示用干净标题
-    const title = stripTitleCategoryTags(book.title)
-    const mergeKey = novelMergeKey(title, book.author)
-    const existing = mergedMap.get(mergeKey)
-    if (existing) {
-      existing.sources.push(book)
-      existing.sourceCount++
-      // Prefer a result that has a cover if the first one doesn't
-      if (!existing.coverUrl && book.coverUrl) {
-        existing.coverUrl = book.coverUrl
-      }
-      if (!existing.status && book.status) {
-        existing.status = book.status
-      }
-      if (!existing.latestChapter && book.latestChapter) {
-        existing.latestChapter = sanitizeLatestChapterText(book.latestChapter)
-      }
-    }
-    else {
-      mergedMap.set(mergeKey, {
-        key: mergeKey,
-        title,
-        author: book.author,
-        description: book.description,
-        coverUrl: book.coverUrl,
-        latestChapter: book.latestChapter ? sanitizeLatestChapterText(book.latestChapter) : book.latestChapter,
-        status: book.status,
-        preferredSite: site,
-        primary: book,
-        sources: [book],
-        sourceCount: 1,
-      })
-    }
-  }
-}
-
-/** 首选源置顶 + sourceCount 排序，产出快照/最终结果 */
-function finalizeMergedResults(mergedMap: Map<string, MergedSearchResult>, preferredKey: string): MergedSearchResult[] {
-  // 首选源置顶：源管理选定的当前书源（currentSourceKey）在该书合并组内有候选时，
-  // 优先作为搜索结果入口（preferredSite/primary）——例如把较快的书源排在慢源前。
-  // 幂等：渐进快照反复套用无副作用（置顶后命中 skip 分支）。
-  if (preferredKey) {
-    for (const merged of mergedMap.values()) {
-      if (merged.preferredSite === preferredKey) continue
-      const hit = merged.sources.find(s => s.site === preferredKey)
-      if (!hit) continue
-      merged.primary = hit
-      merged.preferredSite = hit.site
-      merged.sources = [hit, ...merged.sources.filter(s => s !== hit)]
-    }
-  }
-
-  // Sort by source count (more sources = more popular), then alphabetically
-  return Array.from(mergedMap.values()).sort((a, b) => {
-    if (b.sourceCount !== a.sourceCount) return b.sourceCount - a.sourceCount
-    return a.title.localeCompare(b.title)
-  })
 }
 
 export async function aggregatedSearch(keyword: string, options?: AggregatedSearchOptions): Promise<AggregatedSearchSnapshot> {

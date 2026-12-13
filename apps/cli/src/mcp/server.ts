@@ -13,12 +13,13 @@ export const SERVER_NAME = 'zplayer'
 
 /** 进 initialize 下发给客户端的说明：工具选择、结果读法、边界。 */
 export const INSTRUCTIONS = [
-  'zplayer 源体检服务：用与 zplayer App 相同的逻辑，探测视频源 / 直播源 / 订阅当前是否可用。三个工具都只发只读请求。',
+  'zplayer 源体检与找片 / 找歌 / 找书服务：用与 zplayer App 相同的逻辑。绝大多数工具只发只读请求，写入类工具有明确标注。',
   '',
   '何时用哪个工具',
   '- 用户给了一个视频源接口地址，想知道能不能用 → probe_video_source',
   '- 用户给了一个直播清单地址（m3u / txt） → probe_live_source',
   '- 用户给了一个订阅地址（TVBox 配置 / m3u / txt），想知道里面哪些源有问题 → check_subscription；返回 nextOffset 时用它作为 offset 继续调用，直到为 null',
+  '- 按歌名 / 歌手名找歌 → search_music；按书名 / 作者名找小说 → search_reading（domain=novel；漫画第 8 步支持中）',
   '',
   '结果怎么读',
   '- status：ok 可用 / degraded 部分可用 / fail 不可用 / skipped 无法探测（原因见 reason）',

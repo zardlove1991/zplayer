@@ -127,7 +127,7 @@ afterEach(() => {
 
 describe('注册表', () => {
   it('三个只读工具', () => {
-    expect(TOOL_NAMES).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup', 'track_title', 'check_updates', 'continue_watching', 'open_in_app', 'create_share_link', 'search_music'])
+    expect(TOOL_NAMES).toEqual(['probe_video_source', 'probe_live_source', 'check_subscription', 'search_video', 'check_my_sources', 'play_locally', 'find_channel', 'channel_guide', 'catchup', 'track_title', 'check_updates', 'continue_watching', 'open_in_app', 'create_share_link', 'search_music', 'search_reading'])
     expect(MAX_TIMEOUT_SECONDS).toBe(25)
   })
 })
@@ -435,5 +435,20 @@ describe('search_music', () => {
   it('非法平台 / 空关键词被 zod 拒绝，不发任何请求', async () => {
     expect((await callTool('search_music', { keyword: '晴天', platforms: ['bogus'] })).isError).toBe(true)
     expect((await callTool('search_music', { keyword: '' })).isError).toBe(true)
+  })
+})
+
+describe('search_reading', () => {
+  it('非法 domain / 空关键词被 zod 拒绝', async () => {
+    expect((await callTool('search_reading', { domain: 'video', keyword: '三体' })).isError).toBe(true)
+    expect((await callTool('search_reading', { domain: 'novel', keyword: '' })).isError).toBe(true)
+  })
+
+  it('comic 分支明示第 8 步支持中，不编造结果', async () => {
+    const r = await callTool('search_reading', { domain: 'comic', keyword: '三体' })
+    expect(r.isError).toBeFalsy()
+    expect(r.data.supported).toBe(false)
+    expect(r.data.books).toEqual([])
+    expect(r.text).toContain('第 8 步')
   })
 })

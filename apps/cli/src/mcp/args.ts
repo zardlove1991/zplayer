@@ -46,7 +46,7 @@ export const MCP_HELP = `zplayer-mcp —— zplayer 源体检的 stdio MCP 服�
 
 说明：
   - 通过 stdin / stdout 讲 MCP（stdio），需要由 MCP 客户端拉起，直接运行会一直等待输入。
-  - 三个只读工具：probe_video_source / probe_live_source / check_subscription。
+  - 工具清单见 tools/list（源体检 / 找片 / 找台 / 找歌 / 找书等；写入类工具有明确标注）。
   - 只探测公网地址；本机 / 内网 / 保留地址一律拒绝，那类源请用 CLI：zplayer probe
   - 日志只写 stderr。
 `

@@ -15,6 +15,9 @@ const required = [
   'detectIptvFormat', 'parseM3uSource', 'parseTxtSource',
   'decodeEpgText', 'parseEpg', 'parseEpgXmltv', 'renderCatchupUrl',
   'createMusicAdapterByKey', 'createBuiltinMusicAdapters', 'runMusicSearch', 'ensureNeteaseDeviceId',
+  'createNovelAdapters', 'runNovelSearch', 'mergeSourceBooks', 'finalizeMergedResults',
+  'novelMergeKey', 'normalizeNovelKey', 'pickBestMatch',
+  'stripTitleCategoryTags', 'sanitizeLatestChapterText',
   'isM3u8Url', 'isM3u8Body', 'isErrorContentType', 'isPlaceholderUrl',
   'decryptRemoteContent', 'isSyncStale',
 ] as const

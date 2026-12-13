@@ -1,7 +1,9 @@
 /**
  * Shared utilities for novel adapters that need HTML parsing.
  */
-import { http } from '@zplayer/shared/core'
+// 精确模块而非 @zplayer/shared/core barrel：后者带 abort-shim / persist-migrations
+// 副作用，会把 cli-kit（esbuild gate-2）拖进 Not-App 模块图（同音乐步的做法）。
+import { http } from '../../core/http'
 
 // ─── HTTP helpers ──────────────────────────────────────────
 

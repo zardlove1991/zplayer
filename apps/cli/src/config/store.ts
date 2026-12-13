@@ -1,7 +1,7 @@
 // apps/cli/src/config/store.ts
 // 配置与缓存根。测试经 ZPLAYER_CLI_CONFIG_DIR / ZPLAYER_CLI_CACHE_DIR 重定向，
 // 绝不触碰真实用户目录。凭据优先级（spec §10.2）：env > 配置文件。
-import { setPlatformStorage } from '@zplayer/shared/cli-kit'
+import { setPlatformStorage, type NovelSourceRule } from '@zplayer/shared/cli-kit'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, chmodSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -271,6 +271,91 @@ export function saveAssistantToken(token: string): void {
 export function clearAssistantToken(): void {
   const p = assistantTokenPath()
   if (existsSync(p)) rmSync(p, { force: true })
+}
+
+// ─── 小说书源规则（第 7 步） ──
+// 单独文件而非 config.json：规则可能含 cookies，必须 0600；出参永不回规则全文。
+
+const novelRulesPath = () => join(configDir(), 'novel-rules.json')
+
+/** 读取本机导入的小说书源规则；文件缺失 / 损坏按空清单处理，不阻塞找书。 */
+export function readNovelRules(): NovelSourceRule[] {
+  const p = novelRulesPath()
+  if (!existsSync(p)) return []
+  try {
+    const parsed = JSON.parse(readFileSync(p, 'utf8'))
+    return Array.isArray(parsed) ? parsed as NovelSourceRule[] : []
+  }
+  catch {
+    return []
+  }
+}
+
+function writeNovelRules(rules: NovelSourceRule[]): void {
+  mkdirSync(configDir(), { recursive: true })
+  const p = novelRulesPath()
+  const existed = existsSync(p)
+  writeFileSync(p, `${JSON.stringify(rules, null, 2)}\n`, 'utf8')
+  if (process.platform === 'win32') return
+  if (!existed || fileMode(p) !== 0o600) {
+    try { chmodSync(p, 0o600) }
+    catch { /* 权限失败不阻塞写入（与 saveConfig 同口径） */ }
+  }
+}
+
+export interface NovelRulesImportResult {
+  /** 实际写入条数（新增 + 内容变化的更新） */
+  written: number
+  added: number
+  updated: number
+  /** 因 LWW 更旧 / 内容未变而跳过的条数 */
+  skipped: number
+  total: number
+}
+
+/**
+ * 按 origin + LWW（updatedAt）合并导入规则，与桌面端 store 的 importRules 同一口径：
+ * 同 origin 不早于现有规则则整体替换；无 updatedAt 且内容未变则跳过（避免重复导入被误判为新增）。
+ * 始终给落盘规则补 updatedAt，保证后续 LWW 可比较。
+ */
+export function importNovelRules(incoming: readonly NovelSourceRule[]): NovelRulesImportResult {
+  const rules = readNovelRules()
+  let added = 0
+  let updated = 0
+  let skipped = 0
+  for (const raw of incoming || []) {
+    if (!raw || typeof raw.name !== 'string' || !raw.name || typeof raw.origin !== 'string' || !raw.origin) {
+      skipped++
+      continue
+    }
+    const incomingAt = raw.updatedAt || Date.now()
+    const idx = rules.findIndex(r => r.origin === raw.origin)
+    if (idx > -1) {
+      const existingAt = rules[idx].updatedAt || 0
+      if (incomingAt < existingAt) { skipped++; continue }
+      const existing = { ...rules[idx] }
+      delete existing.updatedAt
+      const next = { ...raw }
+      delete next.updatedAt
+      if (JSON.stringify(existing) === JSON.stringify(next)) { skipped++; continue }
+      rules[idx] = { ...raw, updatedAt: incomingAt }
+      updated++
+      continue
+    }
+    rules.push({ ...raw, updatedAt: incomingAt })
+    added++
+  }
+  writeNovelRules(rules)
+  return { written: added + updated, added, updated, skipped, total: rules.length }
+}
+
+/** 按 origin 移除一条小说书源规则；返回是否命中。 */
+export function removeNovelRule(origin: string): boolean {
+  const rules = readNovelRules()
+  const next = rules.filter(r => r.origin !== origin)
+  if (next.length === rules.length) return false
+  writeNovelRules(next)
+  return true
 }
 
 /** 把 shared 的平台存储接到 CLI 配置目录（网易 deviceId 等纯模块需要跨会话稳定）。 */

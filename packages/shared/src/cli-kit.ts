@@ -18,6 +18,13 @@ export * from './video/adapters/types'
 export * from './music/adapters/types'
 export * from './music/adapters/cli-adapters'
 export { ensureNeteaseDeviceId } from './music/adapters/netease-device'
+// 小说：规则适配器工厂 + 跨源搜索内核 + 匹配/合并纯函数（零 store / 零 barrel），
+// CLI 无 Pinia 也能用。gate 的纯内核（超时 + 会话熔断）由 cli-search 间接引用。
+export * from './novel/adapters/types'
+export * from './novel/adapters/rule-types'
+export * from './novel/adapters/match'
+export * from './novel/adapters/cli-search'
+export * from './novel/utils/novel-source-kernel'
 export * from './video/site-probe'
 export * from './video/cross-search'
 export * from './video/match-score'
