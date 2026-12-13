@@ -3,7 +3,7 @@ import { defineConfig } from 'astro/config';
 
 export default defineConfig({
   site: 'https://zardlove1991.github.io',
-  base: '/zplayer-release/',
+  base: '/zplayer/',
   output: 'static',
   build: {
     assets: '_assets',

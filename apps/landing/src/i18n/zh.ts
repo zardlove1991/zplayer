@@ -96,7 +96,7 @@ const zh: I18nContent = {
         status: 'beta',
         statusLabel: 'Beta',
         download: '下载 APK',
-        downloadUrl: 'https://github.com/zardlove1991/zplayer-release/releases/latest',
+        downloadUrl: 'https://github.com/zardlove1991/zplayer/releases/latest',
         artifacts: ['CMS 视频源', 'App 端缓存', '移动网络策略'],
       },
       {
@@ -106,7 +106,7 @@ const zh: I18nContent = {
         status: 'alpha',
         statusLabel: 'Alpha',
         download: '下载 EXE',
-        downloadUrl: 'https://github.com/zardlove1991/zplayer-release/releases/download/v1.1.5/ZPlayer-Setup-1.1.5.exe',
+        downloadUrl: 'https://github.com/zardlove1991/zplayer/releases/download/v1.1.5/ZPlayer-Setup-1.1.5.exe',
         artifacts: ['观影室', 'WebDAV 同步', '全局媒体快捷键'],
       },
       {
@@ -116,7 +116,7 @@ const zh: I18nContent = {
         status: 'alpha',
         statusLabel: 'Alpha',
         download: '下载 DMG',
-        downloadUrl: 'https://github.com/zardlove1991/zplayer-release/releases/download/v1.1.5/ZPlayer-1.1.5.dmg',
+        downloadUrl: 'https://github.com/zardlove1991/zplayer/releases/download/v1.1.5/ZPlayer-1.1.5.dmg',
         artifacts: ['观影室', 'WebDAV 同步', '全局媒体快捷键'],
       },
     ],

@@ -42,14 +42,11 @@ jobs:
         working-directory: apps/landing
         run: pnpm build
 
-      - name: Deploy to zplayer-release gh-pages
+      - name: Deploy to this repo gh-pages
         uses: peaceiris/actions-gh-pages@v4
         with:
-          # 复用 release.yml 的 PAT，跨仓库推送到 zplayer-release 仓库
-          personal_token: ${{ secrets.RELEASE_REPO_TOKEN }}
-          # 目标仓库（与 release.yml 同一发布仓库，分支不同）
-          external_repository: zardlove1991/zplayer-release
-
+          # 本仓库 gh-pages 分支，Pages URL: https://zardlove1991.github.io/zplayer/
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_branch: gh-pages
           publish_dir: ./apps/landing/dist
           keep_files: false

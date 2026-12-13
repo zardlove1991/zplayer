@@ -14,7 +14,7 @@ test('renders the default Chinese landing page', async () => {
   assert.match(html, /<html lang="zh-CN">/);
   assert.match(html, /跨端媒体工作台/);
   assert.match(html, /视频、音乐、小说、漫画与直播/);
-  assert.match(html, /https:\/\/github\.com\/zardlove1991\/zplayer-release\/releases\/latest/);
+  assert.match(html, /https:\/\/github\.com\/zardlove1991\/zplayer\/releases\/latest/);
 });
 
 test('renders the English landing page under /en/', async () => {
@@ -28,8 +28,8 @@ test('renders the English landing page under /en/', async () => {
 test('uses the GitHub Pages base path for generated assets and metadata', async () => {
   const html = await readPage('index.html');
 
-  assert.match(html, /rel="canonical" href="https:\/\/zardlove1991\.github\.io\/zplayer-release\/"/);
-  assert.match(html, /href="\/zplayer-release\/favicon\.svg"/);
+  assert.match(html, /rel="canonical" href="https:\/\/zardlove1991\.github\.io\/zplayer\/"/);
+  assert.match(html, /href="\/zplayer\/favicon\.svg"/);
   assert.doesNotMatch(html, /(?:src|href)="\/_assets\//);
-  assert.match(html, /(?:src|href)="\/zplayer-release\/_assets\//);
+  assert.match(html, /(?:src|href)="\/zplayer\/_assets\//);
 });

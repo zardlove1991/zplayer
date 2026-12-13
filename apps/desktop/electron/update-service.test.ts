@@ -73,7 +73,7 @@ describe('update-service 薄壳语义', () => {
     const r = await checkForUpdates()
     expect(r.ok).toBe(false)
     expect(r.state).toBe('idle')
-    expect(r.error).toContain('zplayer-release')
+    expect(r.error).toContain('本仓库的 GitHub Releases')
     expect(sent.some(s => s.channel === 'update:error')).toBe(false)
   })
 

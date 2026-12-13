@@ -13,13 +13,13 @@ on:
 
 env:
   NODE_VERSION: "22"
-  RELEASE_REPO: zardlove1991/zplayer-release
+  RELEASE_REPO: zardlove1991/zplayer
 
 jobs:
   prepare-release:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -48,7 +48,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${GITHUB_REF_NAME}"
           PRERELEASE=false
@@ -75,6 +75,8 @@ jobs:
   release:
     needs: prepare-release
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -159,7 +161,7 @@ jobs:
         if: matrix.target == 'mobile' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload "${GITHUB_REF_NAME}" dist-apk/*.apk \
             --repo "$RELEASE_REPO" --clobber
@@ -224,17 +226,17 @@ jobs:
              "dist-apk/ZPlayer-TV-${{ steps.version.outputs.VERSION }}-debug.apk"
           ls -la dist-apk
 
-      # tag 推送：直接传到独立 release 仓库（与桌面端同款，绕开 artifact 存储配额）
+      # tag 推送：直接传到本仓库 GitHub Releases（绕开 artifact 存储配额）
       - name: Upload Android assets to release
         if: matrix.target == 'android' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload "${GITHUB_REF_NAME}" dist-apk/*.apk \
             --repo "$RELEASE_REPO" --clobber
 
-      # 手动 dispatch：上传 workflow artifact 供下载测试（tag 推送时走 release 仓库，不占 artifact 配额）
+      # 手动 dispatch：上传 workflow artifact 供下载测试（tag 推送时走本仓库 Releases，不占 artifact 配额）
       - name: Upload build artifacts (manual run)
         if: "!startsWith(github.ref, 'refs/tags/v')"
         uses: actions/upload-artifact@v4
@@ -309,7 +311,7 @@ jobs:
         if: matrix.target == 'mac' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           ASSETS=(
@@ -337,7 +339,7 @@ jobs:
         if: matrix.target == 'win' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           ASSETS=(
@@ -368,12 +370,12 @@ jobs:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
     steps:
       - name: Publish release
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release edit "${GITHUB_REF_NAME}" \
             --repo "$RELEASE_REPO" \

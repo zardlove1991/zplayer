@@ -1,6 +1,6 @@
 # ZPlayer
 
-> 📢 **推广页面**：[zardlove1991.github.io/zplayer-release](https://zardlove1991.github.io/zplayer-release/) — 产品介绍 + 下载入口（[English](https://zardlove1991.github.io/zplayer-release/en/)）
+> 📢 **推广页面**：[zardlove1991.github.io/zplayer](https://zardlove1991.github.io/zplayer/) — 产品介绍 + 下载入口（[English](https://zardlove1991.github.io/zplayer/en/)）
 
 ZPlayer 是一个个人向的跨端媒体工作台：用同一套业务层驱动移动端和桌面端，聚合用户自行配置的视频、音乐、小说、漫画与直播源。它更接近一个可扩展的播放/阅读客户端，而不是单一平台的仿写。
 

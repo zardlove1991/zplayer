@@ -8,7 +8,7 @@ ZPlayer 推广页面（Astro 静态站点），中英双语 + GitHub Pages 部�
 pnpm dev:landing
 ```
 
-启动 Astro dev server。访问 `http://localhost:4321/zplayer-release/`（注意 base path）。
+启动 Astro dev server。访问 `http://localhost:4321/zplayer/`（注意 base path）。
 
 ## 构建
 
@@ -20,18 +20,18 @@ pnpm build:landing
 
 - `dist/index.html` — 中文默认页
 - `dist/en/index.html` — 英文版
-- `dist/_assets/` — CSS / JS 静态资源（带 `/zplayer-release/` 前缀）
+- `dist/_assets/` — CSS / JS 静态资源（带 `/zplayer/` 前缀）
 
 ## 部署
 
-push 到 `main` 触发 `.github/workflows/deploy-landing.yml`，构建后通过 `peaceiris/actions-gh-pages@v4` 跨仓库推送到 `zardlove1991/zplayer-release` 的 `gh-pages` 分支，由该仓库的 GitHub Pages 服务。
+push 到 `main` 触发 `.github/workflows/deploy-landing.yml`，构建后通过 `peaceiris/actions-gh-pages@v4` 跨仓库推送到 `zardlove1991/zplayer` 的 `gh-pages` 分支，由该仓库的 GitHub Pages 服务。
 
 公开访问地址：
 
-- 中文：`https://zardlove1991.github.io/zplayer-release/`
-- 英文：`https://zardlove1991.github.io/zplayer-release/en/`
+- 中文：`https://zardlove1991.github.io/zplayer/`
+- 英文：`https://zardlove1991.github.io/zplayer/en/`
 
-> 首次部署需要在 `zplayer-release` 仓库 Settings → Pages 选 Source = `gh-pages` 分支 / `/ (root)`（一次性手动配置）。
+> 首次部署需要在 `zplayer` 仓库 Settings → Pages 选 Source = `gh-pages` 分支 / `/ (root)`（一次性手动配置）。
 
 ## 目录结构
 
@@ -69,7 +69,7 @@ public/
 - **CSS 变量驱动主题**：`prefers-color-scheme` 自动切换暗色模式。
 - **入场动效**：`fade-up` class + `IntersectionObserver` 一次性触发，遵循 `prefers-reduced-motion`。
 - **资源离线打包**：`@fontsource/inter` 字体直接打到 `_assets/`，无外部 CDN。
-- **base path**：`/zplayer-release/` 在 `astro.config.mjs` 配置，dev 与 build 自动加前缀。
+- **base path**：`/zplayer/` 在 `astro.config.mjs` 配置，dev 与 build 自动加前缀。
 
 ## 后续工作（非本次）
 
