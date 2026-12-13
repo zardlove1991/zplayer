@@ -106,7 +106,7 @@ const zh: I18nContent = {
         status: 'alpha',
         statusLabel: 'Alpha',
         download: '下载 EXE',
-        downloadUrl: 'https://github.com/zardlove1991/zplayer/releases/download/v1.1.5/ZPlayer-Setup-1.1.5.exe',
+        downloadUrl: 'https://github.com/zardlove1991/zplayer/releases/download/v1.1.9/ZPlayer-Setup-1.1.9.exe',
         artifacts: ['观影室', 'WebDAV 同步', '全局媒体快捷键'],
       },
       {
@@ -116,7 +116,7 @@ const zh: I18nContent = {
         status: 'alpha',
         statusLabel: 'Alpha',
         download: '下载 DMG',
-        downloadUrl: 'https://github.com/zardlove1991/zplayer/releases/download/v1.1.5/ZPlayer-1.1.5.dmg',
+        downloadUrl: 'https://github.com/zardlove1991/zplayer/releases/download/v1.1.9/ZPlayer-1.1.9.dmg',
         artifacts: ['观影室', 'WebDAV 同步', '全局媒体快捷键'],
       },
     ],

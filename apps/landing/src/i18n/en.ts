@@ -106,7 +106,7 @@ const en: I18nContent = {
         status: 'alpha',
         statusLabel: 'Alpha',
         download: 'Download EXE',
-        downloadUrl: 'https://github.com/zardlove1991/zplayer/releases/download/v1.1.5/ZPlayer-Setup-1.1.5.exe',
+        downloadUrl: 'https://github.com/zardlove1991/zplayer/releases/download/v1.1.9/ZPlayer-Setup-1.1.9.exe',
         artifacts: ['Watch room', 'WebDAV sync', 'Media shortcuts'],
       },
       {
@@ -116,7 +116,7 @@ const en: I18nContent = {
         status: 'alpha',
         statusLabel: 'Alpha',
         download: 'Download DMG',
-        downloadUrl: 'https://github.com/zardlove1991/zplayer/releases/download/v1.1.5/ZPlayer-1.1.5.dmg',
+        downloadUrl: 'https://github.com/zardlove1991/zplayer/releases/download/v1.1.9/ZPlayer-1.1.9.dmg',
         artifacts: ['Watch room', 'WebDAV sync', 'Media shortcuts'],
       },
     ],
