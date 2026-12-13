@@ -17,6 +17,7 @@ import { CancelledError, DeadlineError, runWithDeadline } from '../core/deadline
 import { readPlaybackProgress, readWatchlist, upsertWatchlist } from '../config/store'
 import { putHandles, resolveSourceHandle } from '../core/handles'
 import { catchupProgram, channelGuide, findChannels, hasChannel } from '../core/live-find'
+import { searchComics } from '../core/comic-find'
 import { searchMusic } from '../core/music-find'
 import { searchNovel } from '../core/novel-find'
 import { resolveSiteList } from '../core/site-list'
@@ -905,43 +906,48 @@ async function searchMusicTool(args: z.output<typeof searchMusicInput>, ctx: Too
 }
 
 // ---------------------------------------------------------------------------
-// search_reading（第 7 步：小说；漫画第 8 步补）
+// search_reading（第 7/8 步：小说 + 漫画共用，domain 区分）
 // ---------------------------------------------------------------------------
 
 const searchReadingInput = z.object({
-  domain: z.enum(['novel', 'comic']).describe('内容类型：novel=小说，comic=漫画（本步漫画尚未支持）'),
-  keyword: z.string().trim().min(1).max(200).describe('书名 / 作者名'),
-  limit: z.number().int().min(1).max(50).default(20).describe(`最多返回几本（1–50，默认 20）`),
+  domain: z.enum(['novel', 'comic']).describe('内容类型：novel=小说，comic=漫画'),
+  keyword: z.string().trim().min(1).max(200).describe('书名 / 漫画名 / 作者名'),
+  limit: z.number().int().min(1).max(50).default(20).describe(`最多返回几条（1–50，默认 20）`),
   timeoutSeconds: z.number().finite().default(DEFAULT_TIMEOUT_SECONDS).describe(`时间预算（秒，1–${MAX_TIMEOUT_SECONDS}）`),
 })
 
 async function searchReadingTool(args: z.output<typeof searchReadingInput>, ctx: ToolContext): Promise<ToolOutcome> {
-  // 漫画分支明确返回「支持中」，绝不编造结果（第 8 步再补）。
-  if (args.domain === 'comic') {
-    return finish({ domain: 'comic', supported: false, books: [], total: 0 }, '漫画搜索在第 8 步支持中；当前请用 domain=novel 搜小说')
-  }
   const budget = budgetMs(args.timeoutSeconds)
+  const timeoutMs = Math.min(budget, 10_000)
   const partial = {
-    domain: 'novel', supported: true, books: [], total: 0,
+    domain: args.domain, supported: true, books: [], comics: [], total: 0,
     coverage: { sources: 0, answered: 0, failed: 0, skipped: 0 }, timedOut: true,
   }
   try {
+    if (args.domain === 'comic') {
+      const result = await runWithDeadline(budget, () => searchComics(args.keyword, {
+        limit: args.limit, timeoutMs,
+      }), ctx)
+      return finish({
+        domain: 'comic', supported: true, comics: result.comics, total: result.total,
+        coverage: result.coverage, timedOut: false,
+      }, result.coverage.sources === 0
+        ? '没有可用漫画源：自定义规则用 zplayer comic source import <json文件或url> 导入后再搜'
+        : `找漫画「${args.keyword}」：${result.comics.length} 部（${result.coverage.sources} 个源，${result.coverage.answered} 个有结果）`)
+    }
     const result = await runWithDeadline(budget, () => searchNovel(args.keyword, {
-      limit: args.limit,
-      timeoutMs: Math.min(budget, 10_000),
+      limit: args.limit, timeoutMs,
     }), ctx)
-    const noSources = result.coverage.sources === 0
     return finish({
-      domain: 'novel',
-      supported: true,
-      ...result,
-      timedOut: false,
-    }, noSources
+      domain: 'novel', supported: true, books: result.books, total: result.total,
+      coverage: result.coverage, timedOut: false,
+    }, result.coverage.sources === 0
       ? '没有配置小说书源：先用 zplayer novel source import <json文件或url> 导入规则后再搜'
       : `找书「${args.keyword}」：${result.books.length} 本（${result.coverage.sources} 个书源，${result.coverage.answered} 个有结果）`)
   }
   catch (err) {
-    return onAbort(err, partial, `找书「${args.keyword}」：未搜完`)
+    const what = args.domain === 'comic' ? '找漫画' : '找书'
+    return onAbort(err, partial, `${what}「${args.keyword}」：未搜完`)
   }
 }
 
@@ -1149,8 +1155,8 @@ export const TOOLS: ToolDef[] = [
     name: 'search_reading',
     title: '找书',
     description: [
-      '按书名 / 作者名找小说（漫画分支第 8 步支持中）：用本机导入的规则书源跨源搜索，按书名+作者合并。',
-      '需要先执行 zplayer novel source import <json文件或url> 导入书源规则；出参只有书名 / 作者 / 来源 / 书 id / 连载状态 / 最新章节，不含阅读地址与正文。',
+      '按书名 / 漫画名 / 作者名找书：domain=novel 搜小说（本机导入的规则书源），domain=comic 搜漫画（内置拷贝漫画 + 热辣镜像 + 本机导入的规则漫画源）；都按书名+作者跨源合并。',
+      '自定义规则需先执行 zplayer novel source import 或 zplayer comic source import <json文件或url>；出参只有书名 / 作者 / 来源 / 书 id / 最新章节，不含阅读地址、图片与正文。',
       'timedOut 只表示有源响应慢，不等于源挂了；coverage 说明搜了哪些源、跳过了哪些源。',
     ].join(''),
     inputSchema: searchReadingInput,

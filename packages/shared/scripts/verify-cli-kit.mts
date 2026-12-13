@@ -18,6 +18,8 @@ const required = [
   'createNovelAdapters', 'runNovelSearch', 'mergeSourceBooks', 'finalizeMergedResults',
   'novelMergeKey', 'normalizeNovelKey', 'pickBestMatch',
   'stripTitleCategoryTags', 'sanitizeLatestChapterText',
+  'createComicAdapters', 'createBuiltinComicAdapters', 'runComicSearch',
+  'comicMergeKey', 'mergeComicItems', 'finalizeComicResults', 'stripComicCategoryTags',
   'isM3u8Url', 'isM3u8Body', 'isErrorContentType', 'isPlaceholderUrl',
   'decryptRemoteContent', 'isSyncStale',
 ] as const

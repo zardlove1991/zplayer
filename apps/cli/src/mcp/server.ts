@@ -19,7 +19,7 @@ export const INSTRUCTIONS = [
   '- 用户给了一个视频源接口地址，想知道能不能用 → probe_video_source',
   '- 用户给了一个直播清单地址（m3u / txt） → probe_live_source',
   '- 用户给了一个订阅地址（TVBox 配置 / m3u / txt），想知道里面哪些源有问题 → check_subscription；返回 nextOffset 时用它作为 offset 继续调用，直到为 null',
-  '- 按歌名 / 歌手名找歌 → search_music；按书名 / 作者名找小说 → search_reading（domain=novel；漫画第 8 步支持中）',
+  '- 按歌名 / 歌手名找歌 → search_music；按书名 / 作者名找小说或漫画 → search_reading（domain=novel 小说 / domain=comic 漫画）',
   '',
   '结果怎么读',
   '- status：ok 可用 / degraded 部分可用 / fail 不可用 / skipped 无法探测（原因见 reason）',

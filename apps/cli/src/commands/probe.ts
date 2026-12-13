@@ -16,6 +16,7 @@ import { createWebdavProvider } from '../providers/webdav'
 import { buildReport, renderJson, renderTable } from '../report/schema'
 import type { ReportOptions } from '../report/schema'
 import { registerAssistantCommand } from './assistant'
+import { registerComicCommand } from './comic'
 import { registerConfigCommand } from './config'
 import { registerDoctorCommand } from './doctor'
 import { registerDriveCommand } from './drive'
@@ -44,6 +45,7 @@ export function createProgram(io: CliIo): Command {
   registerAssistantCommand(program, io)
   registerSourceCommand(program, io)
   registerNovelCommand(program, io)
+  registerComicCommand(program, io)
   registerSearchCommand(program, io)
   registerPlayCommand(program, io)
   registerDoctorCommand(program, io)

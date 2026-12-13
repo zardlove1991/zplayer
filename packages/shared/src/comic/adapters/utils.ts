@@ -6,7 +6,9 @@
  * 部分漫画站正文图集不在 DOM <img> 里，而是挂在 window.<var>={...} 的裸 JS 对象上
  * （key 无引号、!0/!1、尾逗号、数字后缀 e3 等，不能直接 JSON.parse）。
  */
-import { http } from '@zplayer/shared/core'
+// 精确模块而非 @zplayer/shared/core barrel：后者带 abort-shim / persist-migrations
+// 副作用，会把 cli-kit（esbuild gate-2）拖进 Not-App 模块图（novel utils 同款改法）。
+import { http } from '../../core/http'
 
 // ─── HTTP helpers ──────────────────────────────────────────
 

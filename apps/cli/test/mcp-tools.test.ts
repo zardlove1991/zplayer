@@ -10,6 +10,16 @@ import { callTool, finishWithLocalLink, MAX_PARALLEL_CALLS, MAX_TIMEOUT_SECONDS,
 import { classifyAddress, installHostGate, type IpVerdict } from '../src/platform/host-gate'
 import { installNodePlatformHttp, setMaxBodyBytes } from '../src/platform/node-fetch-client'
 
+// 漫画工具分支用桩隔离真实网络：内置站走公网，这里只验证出参形状与零 URL 泄漏。
+vi.mock('../src/core/comic-find', () => ({
+  searchComics: vi.fn(async () => ({
+    comics: [{ title: '三体', author: '刘慈欣', site: 'copymanga', bookId: 'santi', sourceCount: 1, lastChapter: '第1话' }],
+    total: 1,
+    coverage: { sources: 1, answered: 1, failed: 0, skipped: 0 },
+    timedOut: false,
+  })),
+}))
+
 // 工具层测试：门禁用测试替身（把 127.0.0.1 当公网）让回环假服务充当「公网上游」，
 // 其余地址照真实口径拒绝。全程断言 process.stdout.write 没被调用（stdout 是协议信道）。
 installNodePlatformHttp()
@@ -444,11 +454,15 @@ describe('search_reading', () => {
     expect((await callTool('search_reading', { domain: 'novel', keyword: '' })).isError).toBe(true)
   })
 
-  it('comic 分支明示第 8 步支持中，不编造结果', async () => {
+  it('comic 分支返回真实出参形状，零阅读地址 / 图片 URL', async () => {
     const r = await callTool('search_reading', { domain: 'comic', keyword: '三体' })
     expect(r.isError).toBeFalsy()
-    expect(r.data.supported).toBe(false)
-    expect(r.data.books).toEqual([])
-    expect(r.text).toContain('第 8 步')
+    expect(r.data.supported).toBe(true)
+    expect(r.data.comics).toHaveLength(1)
+    expect((r.data.comics as Array<{ title: string }>)[0].title).toBe('三体')
+    expect(r.text).toContain('找漫画')
+    const json = JSON.stringify(r.data)
+    expect(json).not.toContain('sourceUrl')
+    expect(json).not.toContain('coverUrl')
   })
 })

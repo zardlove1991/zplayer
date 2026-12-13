@@ -14,8 +14,9 @@
  * 响应结构一致，实测逐字节相同），因此本类支持构造参数化 baseURL/key/name/webUrl/referer，
  * 由 factory 注册多个实例作为容灾镜像。默认无参构造仍是拷贝漫画。
  */
-import type { HttpClient } from '@zplayer/shared/core'
-import { useHttpClient } from '@zplayer/shared/core'
+// 精确模块而非 @zplayer/shared/core barrel：后者带副作用，会污染 cli-kit 的 esbuild 模块图。
+import type { HttpClient } from '../../../core/types'
+import { useHttpClient } from '../../../core/http'
 import type {
   ComicBook, ComicCapabilities, ComicCategory, ComicCategoryQuery, ComicChapter,
   ComicChapterContent, ComicGroup, ComicHomeResult, ComicListItem, IComicAdapter,

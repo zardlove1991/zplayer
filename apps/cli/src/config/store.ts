@@ -1,7 +1,7 @@
 // apps/cli/src/config/store.ts
 // 配置与缓存根。测试经 ZPLAYER_CLI_CONFIG_DIR / ZPLAYER_CLI_CACHE_DIR 重定向，
 // 绝不触碰真实用户目录。凭据优先级（spec §10.2）：env > 配置文件。
-import { setPlatformStorage, type NovelSourceRule } from '@zplayer/shared/cli-kit'
+import { setPlatformStorage, type ComicSourceRule, type NovelSourceRule } from '@zplayer/shared/cli-kit'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, chmodSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -355,6 +355,85 @@ export function removeNovelRule(origin: string): boolean {
   const next = rules.filter(r => r.origin !== origin)
   if (next.length === rules.length) return false
   writeNovelRules(next)
+  return true
+}
+
+// ─── 漫画源规则（第 8 步） ──
+// 与小说规则同口径：单独文件、规则可能含 cookies，必须 0600；出参永不回规则全文。
+
+const comicRulesPath = () => join(configDir(), 'comic-rules.json')
+
+/** 读取本机导入的漫画源规则；文件缺失 / 损坏按空清单处理，不阻塞找漫画。 */
+export function readComicRules(): ComicSourceRule[] {
+  const p = comicRulesPath()
+  if (!existsSync(p)) return []
+  try {
+    const parsed = JSON.parse(readFileSync(p, 'utf8'))
+    return Array.isArray(parsed) ? parsed as ComicSourceRule[] : []
+  }
+  catch {
+    return []
+  }
+}
+
+function writeComicRules(rules: ComicSourceRule[]): void {
+  mkdirSync(configDir(), { recursive: true })
+  const p = comicRulesPath()
+  const existed = existsSync(p)
+  writeFileSync(p, `${JSON.stringify(rules, null, 2)}\n`, 'utf8')
+  if (process.platform === 'win32') return
+  if (!existed || fileMode(p) !== 0o600) {
+    try { chmodSync(p, 0o600) }
+    catch { /* 权限失败不阻塞写入（与 saveConfig 同口径） */ }
+  }
+}
+
+export interface ComicRulesImportResult {
+  written: number
+  added: number
+  updated: number
+  skipped: number
+  total: number
+}
+
+/** 按 origin + LWW（updatedAt）合并导入规则，与桌面端 comic-source store 的 importRules 同一口径。 */
+export function importComicRules(incoming: readonly ComicSourceRule[]): ComicRulesImportResult {
+  const rules = readComicRules()
+  let added = 0
+  let updated = 0
+  let skipped = 0
+  for (const raw of incoming || []) {
+    if (!raw || typeof raw.name !== 'string' || !raw.name || typeof raw.origin !== 'string' || !raw.origin) {
+      skipped++
+      continue
+    }
+    const incomingAt = raw.updatedAt || Date.now()
+    const idx = rules.findIndex(r => r.origin === raw.origin)
+    if (idx > -1) {
+      const existingAt = rules[idx].updatedAt || 0
+      if (incomingAt < existingAt) { skipped++; continue }
+      const existing = { ...rules[idx] }
+      delete existing.updatedAt
+      const next = { ...raw }
+      delete next.updatedAt
+      if (JSON.stringify(existing) === JSON.stringify(next)) { skipped++; continue }
+      rules[idx] = { ...raw, updatedAt: incomingAt }
+      updated++
+      continue
+    }
+    rules.push({ ...raw, updatedAt: incomingAt })
+    added++
+  }
+  writeComicRules(rules)
+  return { written: added + updated, added, updated, skipped, total: rules.length }
+}
+
+/** 按 origin 移除一条漫画源规则；返回是否命中。 */
+export function removeComicRule(origin: string): boolean {
+  const rules = readComicRules()
+  const next = rules.filter(r => r.origin !== origin)
+  if (next.length === rules.length) return false
+  writeComicRules(next)
   return true
 }
 

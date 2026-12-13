@@ -25,6 +25,11 @@ export * from './novel/adapters/rule-types'
 export * from './novel/adapters/match'
 export * from './novel/adapters/cli-search'
 export * from './novel/utils/novel-source-kernel'
+// 漫画：内置站 + 规则适配器工厂 + 跨源搜索内核 + 合并纯函数（零 store / 零 barrel），
+// CLI 无 Pinia 也能用。App 的 factory / useComic 保持原样读 store，CLI 走显式入参。
+export * from './comic/adapters/types'
+export * from './comic/adapters/rule-types'
+export * from './comic/adapters/cli-search'
 export * from './video/site-probe'
 export * from './video/cross-search'
 export * from './video/match-score'
