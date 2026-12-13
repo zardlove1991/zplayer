@@ -21,7 +21,7 @@ const en: I18nContent = {
     lead: 'Keep video, music, novels, comics, and live channels in one workbench. You bring the sources; ZPlayer keeps playback and reading close at hand.',
     primaryCta: 'Download latest',
     secondaryCta: 'View source',
-    note: 'INSTALLERS PUBLISHED AT GITHUB.COM/ZARDLOVE1991/ZPLAYER-RELEASE',
+    note: 'INSTALLERS PUBLISHED AT GITHUB.COM/ZARDLOVE1991/ZPLAYER',
     stats: [
       { value: '05', label: 'Media types' },
       { value: '04', label: 'Client shapes' },

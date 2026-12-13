@@ -21,7 +21,7 @@ const zh: I18nContent = {
     lead: '把视频、音乐、小说、漫画与直播放进同一个工作台。源由你导入，进度、收藏与设置跟随你的使用习惯。',
     primaryCta: '下载最新版',
     secondaryCta: '查看源代码',
-    note: 'INSTALLERS PUBLISHED AT GITHUB.COM/ZARDLOVE1991/ZPLAYER-RELEASE',
+    note: 'INSTALLERS PUBLISHED AT GITHUB.COM/ZARDLOVE1991/ZPLAYER',
     stats: [
       { value: '05', label: '媒体类型' },
       { value: '04', label: '客户端形态' },
