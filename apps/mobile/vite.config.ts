@@ -460,6 +460,20 @@ export default async ({ mode }: { mode: string }) => {
         dirs: ['src/components'],
         directoryAsNamespace: true,
       }),
+      {
+        // uni-app 的 App 平台输出固定为 iife 且显式 inlineDynamicImports:false，
+        // 源码里的动态 import() 会触发 code-splitting → Rollup 拒绝 iife + 多 chunk。
+        // 必须在 configResolved（uni-app 配置已合并之后）强制内联动态 import。
+        name: 'zp-inline-dynamic-imports',
+        enforce: 'post' as const,
+        configResolved(c: any) {
+          if (c.build?.rollupOptions?.output?.format === 'iife') {
+            c.build.rollupOptions.output.inlineDynamicImports = true
+            // uni-app 默认塞了空 manualChunks，它与 inlineDynamicImports 互斥
+            delete c.build.rollupOptions.output.manualChunks
+          }
+        },
+      },
       Uni(),
       AutoImport({
         imports: ['vue', 'pinia', 'uni-app', {
