@@ -17,7 +17,7 @@ jobs:
           version: 9.9.0
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: 门禁① cli-kit 纯 Node import
@@ -71,7 +71,7 @@ jobs:
           version: 9.9.0
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: bun compile（define 注入内置包）
@@ -95,7 +95,7 @@ jobs:
           version: 9.9.0
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
           registry-url: 'https://registry.npmjs.org'
       - run: pnpm install --frozen-lockfile
