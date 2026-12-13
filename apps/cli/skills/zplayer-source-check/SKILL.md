@@ -18,10 +18,10 @@ author: "zplayer"
 需要客户端里已接入 `zplayer-mcp`（工具名 `probe_video_source`、`probe_live_source`、`check_subscription`）。看不到这些工具时，告诉用户把下面这段加进 MCP 配置后重启客户端，不要替用户猜别的办法：
 
 ```json
-{ "command": "npx", "args": ["-y", "-p", "@zplayer/cli", "zplayer-mcp"] }
+{ "command": "npx", "args": ["-y", "-p", "@zard-player/cli", "zplayer-mcp"] }
 ```
 
-Windows 多数客户端要写成 `"command": "cmd", "args": ["/c", "npx", "-y", "-p", "@zplayer/cli", "zplayer-mcp"]`。
+Windows 多数客户端要写成 `"command": "cmd", "args": ["/c", "npx", "-y", "-p", "@zard-player/cli", "zplayer-mcp"]`。
 
 ## 选哪个工具
 

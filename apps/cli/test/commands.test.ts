@@ -8,9 +8,11 @@ let dir: string
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'zp-cli-cmd-'))
   process.env.ZPLAYER_CLI_CONFIG_DIR = dir
+  process.env.ZPLAYER_CLI_CACHE_DIR = dir
 })
 afterEach(() => {
   delete process.env.ZPLAYER_CLI_CONFIG_DIR
+  delete process.env.ZPLAYER_CLI_CACHE_DIR
   rmSync(dir, { recursive: true, force: true })
 })
 

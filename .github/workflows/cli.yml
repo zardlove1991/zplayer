@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: '发布 npm（需要 NPM_TOKEN secret 与 @zplayer scope 所有权；无 scope 时改 name 为 zplayer-cli 并先 npm view 确认）'
+        description: '发布 npm（需要 NPM_TOKEN secret 与 @zard-player scope 所有权）'
         type: boolean
         default: false
 
@@ -23,7 +23,7 @@ jobs:
       - name: 门禁① cli-kit 纯 Node import
         run: pnpm --filter @zplayer/shared verify:cli-kit
       - name: cli 测试（假服务，零联网；JSON 报告供下一步的文件数守卫读取）
-        run: pnpm --filter @zplayer/cli exec vitest run --reporter=default --reporter=json --outputFile=test-report.json
+        run: pnpm --filter @zard-player/cli exec vitest run --reporter=default --reporter=json --outputFile=test-report.json
       - name: 测试文件数守卫（vitest 并发会静默丢测试文件且不报失败）
         run: |
           expected=$(find apps/cli/test -name '*.test.ts' | wc -l | tr -d ' ')
@@ -34,7 +34,7 @@ jobs:
             exit 1
           fi
       - name: cli 构建（内置门禁②③ metafile 断言）
-        run: pnpm --filter @zplayer/cli build
+        run: pnpm --filter @zard-player/cli build
       - name: MCP 冒烟（真实 stdio，零联网）
         run: node apps/cli/scripts/mcp-smoke.mjs
       - name: builtin/sources.json 不得被 git 跟踪（spec §13.4）
@@ -99,7 +99,7 @@ jobs:
           cache: pnpm
           registry-url: 'https://registry.npmjs.org'
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @zplayer/cli build
+      - run: pnpm --filter @zard-player/cli build
       - run: npm publish --access public
         working-directory: apps/cli
         env:

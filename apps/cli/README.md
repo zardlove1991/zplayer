@@ -1,4 +1,4 @@
-# @zplayer/cli（zplayer 源探针 + MCP 服务）
+# @zard-player/cli（zplayer 源探针 + MCP 服务）
 
 与 zplayer App 同一套 shared 逻辑，探测视频源、直播源、订阅当前是否可用。一个 npm 包，两个入口：
 
@@ -8,9 +8,9 @@
 ## 安装
 
 ```bash
-npm i -g @zplayer/cli        # 之后有 zplayer 和 zplayer-mcp 两个命令
+npm i -g @zard-player/cli        # 之后有 zplayer 和 zplayer-mcp 两个命令
 # 或者不安装，直接用 npx：
-npx -y -p @zplayer/cli zplayer probe --help
+npx -y -p @zard-player/cli zplayer probe --help
 ```
 
 要求 Node.js ≥ 20。包本身零运行时依赖。
@@ -119,7 +119,7 @@ ZPLAYER_PACK_SOURCE=<路径|URL> node scripts/inject-builtin-pack.mjs
 ```json
 {
   "mcpServers": {
-    "zplayer": { "command": "npx", "args": ["-y", "-p", "@zplayer/cli", "zplayer-mcp"] }
+    "zplayer": { "command": "npx", "args": ["-y", "-p", "@zard-player/cli", "zplayer-mcp"] }
   }
 }
 ```
@@ -129,7 +129,7 @@ Windows 上多数客户端不带 shell 启动命令，`npx` 要经 `cmd`：
 ```json
 {
   "mcpServers": {
-    "zplayer": { "command": "cmd", "args": ["/c", "npx", "-y", "-p", "@zplayer/cli", "zplayer-mcp"] }
+    "zplayer": { "command": "cmd", "args": ["/c", "npx", "-y", "-p", "@zard-player/cli", "zplayer-mcp"] }
   }
 }
 ```
@@ -137,9 +137,9 @@ Windows 上多数客户端不带 shell 启动命令，`npx` 要经 `cmd`：
 Claude Code 命令行：
 
 ```bash
-claude mcp add zplayer -- npx -y -p @zplayer/cli zplayer-mcp
+claude mcp add zplayer -- npx -y -p @zard-player/cli zplayer-mcp
 # Windows：
-claude mcp add zplayer -- cmd /c npx -y -p @zplayer/cli zplayer-mcp
+claude mcp add zplayer -- cmd /c npx -y -p @zard-player/cli zplayer-mcp
 ```
 
 已经全局安装的话，把 `command` 换成 `zplayer-mcp`（Windows 换成 `zplayer-mcp.cmd`），`args` 留空，启动更快。
@@ -149,7 +149,7 @@ claude mcp add zplayer -- cmd /c npx -y -p @zplayer/cli zplayer-mcp
 开了代理的 TUN 模式时，本机 DNS 会把所有域名解析成 `198.18.x.x`。这类地址属于保留段，MCP 的地址门禁会把它们全部拒绝（返回里会明确写「是 fake-ip 地址」）。在启动参数末尾加 `--dns`，服务改用 DoH 解析真实地址：
 
 ```json
-{ "command": "npx", "args": ["-y", "-p", "@zplayer/cli", "zplayer-mcp", "--dns"] }
+{ "command": "npx", "args": ["-y", "-p", "@zard-player/cli", "zplayer-mcp", "--dns"] }
 ```
 
 默认端点是 `https://doh.pub/dns-query`，也可以指定：`--dns https://dns.alidns.com/dns-query`。
@@ -172,14 +172,14 @@ claude mcp add zplayer -- cmd /c npx -y -p @zplayer/cli zplayer-mcp
 | WorkBuddy | `~/.workbuddy/skills/` |
 | CC Switch | `~/.cc-switch/skills/` |
 
-从安装好的包里找：`npm root -g` 下的 `@zplayer/cli/skills/`。
+从安装好的包里找：`npm root -g` 下的 `@zard-player/cli/skills/`。
 
 ## 开发
 
 ```bash
-pnpm --filter @zplayer/cli typecheck
-pnpm --filter @zplayer/cli test            # 串行跑；本机并发会静默丢测试文件
-pnpm --filter @zplayer/cli build           # dist/cli.js + dist/mcp.js
+pnpm --filter @zard-player/cli typecheck
+pnpm --filter @zard-player/cli test            # 串行跑；本机并发会静默丢测试文件
+pnpm --filter @zard-player/cli build           # dist/cli.js + dist/mcp.js
 node apps/cli/scripts/mcp-smoke.mjs        # 构建产物的 stdio 冒烟（零联网）
 pnpm --filter @zplayer/shared verify:cli-kit
 ```

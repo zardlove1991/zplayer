@@ -18,10 +18,10 @@ zplayer-mcp 是标准 stdio MCP 服务，通过 npm 分发，全部依赖打进 
 客户端里加一条 MCP 配置后重启客户端：
 
 ```json
-{ "command": "npx", "args": ["-y", "-p", "@zplayer/cli", "zplayer-mcp"] }
+{ "command": "npx", "args": ["-y", "-p", "@zard-player/cli", "zplayer-mcp"] }
 ```
 
-Windows 多数客户端要写成 `"command": "cmd", "args": ["/c", "npx", "-y", "-p", "@zplayer/cli", "zplayer-mcp"]`。
+Windows 多数客户端要写成 `"command": "cmd", "args": ["/c", "npx", "-y", "-p", "@zard-player/cli", "zplayer-mcp"]`。
 
 看不到 `probe_video_source` / `search_video` 等工具时，先确认配置写对、已重启，再走下面的自检。
 
