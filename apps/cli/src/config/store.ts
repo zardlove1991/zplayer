@@ -273,37 +273,17 @@ export function clearAssistantToken(): void {
   if (existsSync(p)) rmSync(p, { force: true })
 }
 
-// ─── 小说书源规则（第 7 步） ──
-// 单独文件而非 config.json：规则可能含 cookies，必须 0600；出参永不回规则全文。
+// ─── 读物规则（小说 / 漫画共用） ──
+// 规则可能含 cookies：单独文件落盘、POSIX 0600；出参永不回规则全文。
+// 小说与漫画只差规则类型和文件名，读写 / LWW 去重 / 移除只有这一份实现。
 
-const novelRulesPath = () => join(configDir(), 'novel-rules.json')
-
-/** 读取本机导入的小说书源规则；文件缺失 / 损坏按空清单处理，不阻塞找书。 */
-export function readNovelRules(): NovelSourceRule[] {
-  const p = novelRulesPath()
-  if (!existsSync(p)) return []
-  try {
-    const parsed = JSON.parse(readFileSync(p, 'utf8'))
-    return Array.isArray(parsed) ? parsed as NovelSourceRule[] : []
-  }
-  catch {
-    return []
-  }
+interface RuleLike {
+  name: string
+  origin: string
+  updatedAt?: number
 }
 
-function writeNovelRules(rules: NovelSourceRule[]): void {
-  mkdirSync(configDir(), { recursive: true })
-  const p = novelRulesPath()
-  const existed = existsSync(p)
-  writeFileSync(p, `${JSON.stringify(rules, null, 2)}\n`, 'utf8')
-  if (process.platform === 'win32') return
-  if (!existed || fileMode(p) !== 0o600) {
-    try { chmodSync(p, 0o600) }
-    catch { /* 权限失败不阻塞写入（与 saveConfig 同口径） */ }
-  }
-}
-
-export interface NovelRulesImportResult {
+export interface RulesImportResult {
   /** 实际写入条数（新增 + 内容变化的更新） */
   written: number
   added: number
@@ -313,92 +293,35 @@ export interface NovelRulesImportResult {
   total: number
 }
 
-/**
- * 按 origin + LWW（updatedAt）合并导入规则，与桌面端 store 的 importRules 同一口径：
- * 同 origin 不早于现有规则则整体替换；无 updatedAt 且内容未变则跳过（避免重复导入被误判为新增）。
- * 始终给落盘规则补 updatedAt，保证后续 LWW 可比较。
- */
-export function importNovelRules(incoming: readonly NovelSourceRule[]): NovelRulesImportResult {
-  const rules = readNovelRules()
-  let added = 0
-  let updated = 0
-  let skipped = 0
-  for (const raw of incoming || []) {
-    if (!raw || typeof raw.name !== 'string' || !raw.name || typeof raw.origin !== 'string' || !raw.origin) {
-      skipped++
-      continue
-    }
-    const incomingAt = raw.updatedAt || Date.now()
-    const idx = rules.findIndex(r => r.origin === raw.origin)
-    if (idx > -1) {
-      const existingAt = rules[idx].updatedAt || 0
-      if (incomingAt < existingAt) { skipped++; continue }
-      const existing = { ...rules[idx] }
-      delete existing.updatedAt
-      const next = { ...raw }
-      delete next.updatedAt
-      if (JSON.stringify(existing) === JSON.stringify(next)) { skipped++; continue }
-      rules[idx] = { ...raw, updatedAt: incomingAt }
-      updated++
-      continue
-    }
-    rules.push({ ...raw, updatedAt: incomingAt })
-    added++
-  }
-  writeNovelRules(rules)
-  return { written: added + updated, added, updated, skipped, total: rules.length }
-}
-
-/** 按 origin 移除一条小说书源规则；返回是否命中。 */
-export function removeNovelRule(origin: string): boolean {
-  const rules = readNovelRules()
-  const next = rules.filter(r => r.origin !== origin)
-  if (next.length === rules.length) return false
-  writeNovelRules(next)
-  return true
-}
-
-// ─── 漫画源规则（第 8 步） ──
-// 与小说规则同口径：单独文件、规则可能含 cookies，必须 0600；出参永不回规则全文。
-
-const comicRulesPath = () => join(configDir(), 'comic-rules.json')
-
-/** 读取本机导入的漫画源规则；文件缺失 / 损坏按空清单处理，不阻塞找漫画。 */
-export function readComicRules(): ComicSourceRule[] {
-  const p = comicRulesPath()
-  if (!existsSync(p)) return []
+function readRules<T extends RuleLike>(path: string): T[] {
+  if (!existsSync(path)) return []
   try {
-    const parsed = JSON.parse(readFileSync(p, 'utf8'))
-    return Array.isArray(parsed) ? parsed as ComicSourceRule[] : []
+    const parsed = JSON.parse(readFileSync(path, 'utf8'))
+    return Array.isArray(parsed) ? parsed as T[] : []
   }
   catch {
     return []
   }
 }
 
-function writeComicRules(rules: ComicSourceRule[]): void {
+function writeRules<T extends RuleLike>(rules: T[], path: string): void {
   mkdirSync(configDir(), { recursive: true })
-  const p = comicRulesPath()
-  const existed = existsSync(p)
-  writeFileSync(p, `${JSON.stringify(rules, null, 2)}\n`, 'utf8')
+  const existed = existsSync(path)
+  writeFileSync(path, `${JSON.stringify(rules, null, 2)}\n`, 'utf8')
   if (process.platform === 'win32') return
-  if (!existed || fileMode(p) !== 0o600) {
-    try { chmodSync(p, 0o600) }
+  if (!existed || fileMode(path) !== 0o600) {
+    try { chmodSync(path, 0o600) }
     catch { /* 权限失败不阻塞写入（与 saveConfig 同口径） */ }
   }
 }
 
-export interface ComicRulesImportResult {
-  written: number
-  added: number
-  updated: number
-  skipped: number
-  total: number
-}
-
-/** 按 origin + LWW（updatedAt）合并导入规则，与桌面端 comic-source store 的 importRules 同一口径。 */
-export function importComicRules(incoming: readonly ComicSourceRule[]): ComicRulesImportResult {
-  const rules = readComicRules()
+/**
+ * 按 origin + LWW（updatedAt）合并导入规则，与桌面端 store 的 importRules 同一口径：
+ * 同 origin 不早于现有规则则整体替换；无 updatedAt 且内容未变则跳过（避免重复导入被误判为新增）。
+ * 始终给落盘规则补 updatedAt，保证后续 LWW 可比较。
+ */
+function importRules<T extends RuleLike>(path: string, incoming: readonly T[]): RulesImportResult {
+  const rules = readRules<T>(path)
   let added = 0
   let updated = 0
   let skipped = 0
@@ -424,17 +347,52 @@ export function importComicRules(incoming: readonly ComicSourceRule[]): ComicRul
     rules.push({ ...raw, updatedAt: incomingAt })
     added++
   }
-  writeComicRules(rules)
+  writeRules(rules, path)
   return { written: added + updated, added, updated, skipped, total: rules.length }
 }
 
-/** 按 origin 移除一条漫画源规则；返回是否命中。 */
-export function removeComicRule(origin: string): boolean {
-  const rules = readComicRules()
+function removeRule(path: string, origin: string): boolean {
+  const rules = readRules(path)
   const next = rules.filter(r => r.origin !== origin)
   if (next.length === rules.length) return false
-  writeComicRules(next)
+  writeRules(next, path)
   return true
+}
+
+// ─── 小说书源规则 ──
+
+const novelRulesPath = () => join(configDir(), 'novel-rules.json')
+export type NovelRulesImportResult = RulesImportResult
+
+/** 读取本机导入的小说书源规则；文件缺失 / 损坏按空清单处理，不阻塞找书。 */
+export function readNovelRules(): NovelSourceRule[] {
+  return readRules<NovelSourceRule>(novelRulesPath())
+}
+
+export function importNovelRules(incoming: readonly NovelSourceRule[]): NovelRulesImportResult {
+  return importRules(novelRulesPath(), incoming)
+}
+
+export function removeNovelRule(origin: string): boolean {
+  return removeRule(novelRulesPath(), origin)
+}
+
+// ─── 漫画源规则 ──
+
+const comicRulesPath = () => join(configDir(), 'comic-rules.json')
+export type ComicRulesImportResult = RulesImportResult
+
+/** 读取本机导入的漫画源规则；文件缺失 / 损坏按空清单处理，不阻塞找漫画。 */
+export function readComicRules(): ComicSourceRule[] {
+  return readRules<ComicSourceRule>(comicRulesPath())
+}
+
+export function importComicRules(incoming: readonly ComicSourceRule[]): ComicRulesImportResult {
+  return importRules(comicRulesPath(), incoming)
+}
+
+export function removeComicRule(origin: string): boolean {
+  return removeRule(comicRulesPath(), origin)
 }
 
 /** 把 shared 的平台存储接到 CLI 配置目录（网易 deviceId 等纯模块需要跨会话稳定）。 */

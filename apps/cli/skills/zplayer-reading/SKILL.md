@@ -38,7 +38,7 @@ author: "zplayer"
 
 - 小说出参 `books[]`、漫画出参 `comics[]`，字段都只有 `title` / `author` / `site` / `bookId` / `sourceCount` / `latestChapter`（小说另有 `status`），**没有阅读地址、图片页与章节正文**——这是有意设计。
 - `sourceCount` 是几个源都有这本书 / 这部漫画（按书名+作者合并），越大通常越容易找到可读源。
-- `coverage.sources` 是搜了几个源，`answered` 是有结果的数；`failed` 只说明某源这次没返回结果（超时 / 失败 / 无结果），**不等于源挂了**；`skipped` 是被健康检测 / 会话熔断跳过的源。
+- `coverage.sources` 是配置的源数，`answered` 是有结果的数；`failed` 只说明某源这次没返回结果（超时 / 失败 / 无结果），**不等于源挂了**；`skipped` 是被健康检测 / 会话熔断跳过，或只有详情 / 正文规则、没有搜索能力的源（这类源不会发出搜索请求）。`answered + failed + skipped` 恒等于 `sources`。
 - `timedOut=true` 表示有源响应慢，不等于「源挂了」，可重试或缩小范围。
 - `latestChapter` 是站点原文的最新章节 / 话名。
 

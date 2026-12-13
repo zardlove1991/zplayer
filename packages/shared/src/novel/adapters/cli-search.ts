@@ -13,11 +13,12 @@ import { RuleBasedAdapter } from './sites/rule-based'
 import { novelMergeKey } from './match'
 import { cleanText } from './utils'
 import {
-  isSourceBreakerActive,
-  reportSourceOutcome,
-  withSourceTimeout,
-  NOVEL_SOURCE_TIMEOUT_MS,
-} from '../utils/novel-source-kernel'
+  finalizeByPreferred,
+  runSourceSearch,
+  stripCategoryTags,
+  type ReadingOutcome,
+  type ReadingSearchOpts,
+} from '../../core/reading-kernel'
 
 // ─── 合并结果类型（useNovel.ts 原位置 type-only re-export，消费方不变） ──
 
@@ -47,10 +48,7 @@ export interface MergedSearchResult {
  * 并污染展示。全剥光时回退原标题（防纯标签型标题变空串）。
  */
 export function stripTitleCategoryTags(title: string): string {
-  const raw = (title || '').trim()
-  let t = raw
-  while (/^[\[【][^\]】]*[\]】]/.test(t)) t = t.replace(/^[\[【][^\]】]*[\]】]\s*/, '').trim()
-  return t || raw
+  return stripCategoryTags(title)
 }
 
 /** 最新章文案清洗：剥离源站解析残留的 HTML 属性垃圾（实测形态 'target= _blank尾声'）。 */
@@ -101,23 +99,7 @@ export function finalizeMergedResults(
   mergedMap: Map<string, MergedSearchResult>,
   preferredKey: string,
 ): MergedSearchResult[] {
-  // 首选源置顶：源管理选定的当前书源（currentSourceKey）在该书合并组内有候选时，
-  // 优先作为搜索结果入口（preferredSite/primary）。幂等：反复套用无副作用。
-  if (preferredKey) {
-    for (const merged of mergedMap.values()) {
-      if (merged.preferredSite === preferredKey) continue
-      const hit = merged.sources.find(s => s.site === preferredKey)
-      if (!hit) continue
-      merged.primary = hit
-      merged.preferredSite = hit.site
-      merged.sources = [hit, ...merged.sources.filter(s => s !== hit)]
-    }
-  }
-
-  return Array.from(mergedMap.values()).sort((a, b) => {
-    if (b.sourceCount !== a.sourceCount) return b.sourceCount - a.sourceCount
-    return a.title.localeCompare(b.title)
-  })
+  return finalizeByPreferred(mergedMap, preferredKey)
 }
 
 // ─── 显式入参的适配器工厂与搜索编排 ─────────────────────────
@@ -145,26 +127,12 @@ export function createNovelAdapters(rules: readonly NovelSourceRule[]): INovelAd
   return out
 }
 
-export interface NovelSourceOutcome {
-  key: string
-  /** 适配器展示名（来自用户导入的规则，可能含外部文本，出参仍走 safeString） */
-  name: string
-  ok: boolean
-  count: number
-  /** 被健康门控 / 会话熔断跳过（未发请求），不是「源挂了」 */
-  skipped?: boolean
-  reason?: string
-}
+/** 适配器展示名可能含外部文本，出参仍走 safeString。 */
+export type NovelSourceOutcome = ReadingOutcome
 
-export interface NovelSearchOpts {
-  /** 单源超时（毫秒），缺省 8s */
-  timeoutMs?: number
+export interface NovelSearchOpts extends ReadingSearchOpts {
   /** 首选源 key（置顶），CLI 不传则不置顶，与 Pinia 未就绪时 App 行为一致 */
   preferredKey?: string
-  /** 健康门控（读 App store 的 isSourceGated）由调用方注入；CLI 不传 = 只走纯会话熔断 */
-  isSourceGated?: (siteKey: string) => boolean
-  /** 每源落定回调（渐进上屏 / 覆盖率统计） */
-  onSourceDone?: (outcome: NovelSourceOutcome) => void
 }
 
 export interface NovelSearchRunResult {
@@ -182,39 +150,13 @@ export async function runNovelSearch(
   adapters: readonly INovelAdapter[],
   opts: NovelSearchOpts = {},
 ): Promise<NovelSearchRunResult> {
-  const timeoutMs = opts.timeoutMs ?? NOVEL_SOURCE_TIMEOUT_MS
   const mergedMap = new Map<string, MergedSearchResult>()
-  const outcomes: NovelSourceOutcome[] = []
-
-  const searchable = adapters.filter(a => a.capabilities.search && typeof a.search === 'function')
-  await Promise.allSettled(searchable.map(async (adapter) => {
-    const emit = (o: NovelSourceOutcome) => {
-      outcomes.push(o)
-      opts.onSourceDone?.(o)
-    }
-    // 健康门控（App 注入）或会话熔断（纯内核）命中 → 静默跳过，不发请求
-    if (opts.isSourceGated?.(adapter.key) || isSourceBreakerActive(adapter.key)) {
-      emit({ key: adapter.key, name: adapter.name, ok: false, count: 0, skipped: true })
-      return
-    }
-    try {
-      const books = await withSourceTimeout(adapter.search!(keyword), timeoutMs, '搜索超时')
-      mergeSourceBooks(mergedMap, adapter.key, books)
-      reportSourceOutcome(adapter.key, true)
-      emit({ key: adapter.key, name: adapter.name, ok: true, count: books.length })
-    }
-    catch (error) {
-      reportSourceOutcome(adapter.key, false)
-      emit({
-        key: adapter.key,
-        name: adapter.name,
-        ok: false,
-        count: 0,
-        reason: (error as Error)?.message || '搜索失败',
-      })
-    }
-  }))
-
+  const outcomes = await runSourceSearch(
+    keyword,
+    adapters,
+    opts,
+    (site, items) => mergeSourceBooks(mergedMap, site, items as NovelSearchResult[]),
+  )
   return {
     results: finalizeMergedResults(mergedMap, opts.preferredKey ?? ''),
     outcomes,

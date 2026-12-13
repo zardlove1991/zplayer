@@ -919,10 +919,11 @@ const searchReadingInput = z.object({
 async function searchReadingTool(args: z.output<typeof searchReadingInput>, ctx: ToolContext): Promise<ToolOutcome> {
   const budget = budgetMs(args.timeoutSeconds)
   const timeoutMs = Math.min(budget, 10_000)
-  const partial = {
-    domain: args.domain, supported: true, books: [], comics: [], total: 0,
-    coverage: { sources: 0, answered: 0, failed: 0, skipped: 0 }, timedOut: true,
-  }
+  // 超时收尾的形状与成功路径一致：小说只给 books，漫画只给 comics。
+  const coverage = { sources: 0, answered: 0, failed: 0, skipped: 0 }
+  const partial = args.domain === 'comic'
+    ? { domain: 'comic', supported: true, comics: [], total: 0, coverage, timedOut: true }
+    : { domain: 'novel', supported: true, books: [], total: 0, coverage, timedOut: true }
   try {
     if (args.domain === 'comic') {
       const result = await runWithDeadline(budget, () => searchComics(args.keyword, {

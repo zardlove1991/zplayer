@@ -10,6 +10,7 @@ import {
   type NovelSourceRule,
 } from '@zplayer/shared/cli-kit'
 import { readNovelRules } from '../config/store'
+import { buildReadingPayload } from './reading-find'
 import { safeString } from './safe-output'
 
 export interface NovelSearchOpts {
@@ -45,10 +46,9 @@ export async function searchNovel(keyword: string, opts: NovelSearchOpts = {}): 
   const rules = opts.rules ?? readNovelRules()
   const adapters = opts.adapters ?? createNovelAdapters(rules)
   const run = await runNovelSearch(keyword, adapters, { timeoutMs: opts.timeoutMs })
-  const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50)
   // 每一列都过 safeString：bookId 在规则源里可能是带 token 的完整 URL，
   // 不能把查询串凭据带进出参（MCP 工具层还会 redactDeep，这里是第一道）。
-  const books: FoundBook[] = run.results.slice(0, limit).map(r => ({
+  const payload = buildReadingPayload(run.results, run.outcomes, adapters.length, opts.limit, r => ({
     title: safeString(r.title),
     author: safeString(r.author),
     site: safeString(r.preferredSite),
@@ -57,17 +57,6 @@ export async function searchNovel(keyword: string, opts: NovelSearchOpts = {}): 
     status: r.status ? safeString(r.status) : null,
     latestChapter: r.latestChapter ? safeString(r.latestChapter) : null,
   }))
-  const answered = run.outcomes.filter(o => o.ok).length
-  const skipped = run.outcomes.filter(o => o.skipped).length
-  return {
-    books,
-    total: run.results.length,
-    coverage: {
-      sources: adapters.length,
-      answered,
-      failed: run.outcomes.length - answered - skipped,
-      skipped,
-    },
-    timedOut: false,
-  }
+  const { items: books, ...rest } = payload
+  return { books, ...rest }
 }

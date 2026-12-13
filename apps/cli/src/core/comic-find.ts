@@ -10,6 +10,7 @@ import {
   type ComicSourceRule,
 } from '@zplayer/shared/cli-kit'
 import { readComicRules } from '../config/store'
+import { buildReadingPayload } from './reading-find'
 import { safeString } from './safe-output'
 
 export interface ComicSearchOpts {
@@ -44,10 +45,9 @@ export async function searchComics(keyword: string, opts: ComicSearchOpts = {}):
   const rules = opts.rules ?? readComicRules()
   const adapters = opts.adapters ?? createComicAdapters(rules)
   const run = await runComicSearch(keyword, adapters, { timeoutMs: opts.timeoutMs })
-  const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50)
   // bookId 在规则源里可能是带查询串的完整 URL，过 safeString 是第一道
   // （MCP 工具层还会 redactDeep）；coverUrl / sourceUrl 刻意不进出参。
-  const comics: FoundComic[] = run.results.slice(0, limit).map(r => ({
+  const payload = buildReadingPayload(run.results, run.outcomes, adapters.length, opts.limit, r => ({
     title: safeString(r.title),
     author: safeString(r.author),
     site: safeString(r.primary.site),
@@ -55,17 +55,6 @@ export async function searchComics(keyword: string, opts: ComicSearchOpts = {}):
     sourceCount: r.sourceCount,
     lastChapter: r.lastChapter ? safeString(r.lastChapter) : null,
   }))
-  const answered = run.outcomes.filter(o => o.ok).length
-  const skipped = run.outcomes.filter(o => o.skipped).length
-  return {
-    comics,
-    total: run.results.length,
-    coverage: {
-      sources: adapters.length,
-      answered,
-      failed: run.outcomes.length - answered - skipped,
-      skipped,
-    },
-    timedOut: false,
-  }
+  const { items: comics, ...rest } = payload
+  return { comics, ...rest }
 }
